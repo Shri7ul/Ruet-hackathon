@@ -304,10 +304,11 @@ def _word_boundary(s: str, i: int, length: int) -> bool:
     return not (before.isalnum() or before == "_") and not (after.isalnum() or after == "_")
 
 
-def _split_top(s: str, kind: str) -> list[str]:
+def _split_top(s: str, kind: str, maxsplit: int = 0) -> list[str]:
     """Split on comma / 'and' / 'or' at depth 0, outside double quotes.
 
     'or more', 'or less', 'or later' etc. are boundary phrases, not connectives.
+    maxsplit=1 leaves the rest of a nested group for the recursive parse.
     """
     parts: list[str] = []
     last = 0
@@ -339,6 +340,8 @@ def _split_top(s: str, kind: str) -> list[str]:
                         ):
                             i += 2
                             continue
+                    if maxsplit and len(parts) >= maxsplit:
+                        break
                     parts.append(s[last:i])
                     last = i + len(kind)
                     i = last
@@ -493,9 +496,11 @@ def _parse_condition(s: str) -> dict | None:
             return None
         return {"all": children}
 
+    # Split one connective at a time so a nested "both ... and ..." inside an
+    # "either ... or ..." (or vice versa) keeps its own grouping.
     m = re.match(r"^both\s+(.*)$", s, re.I)
     if m:
-        parts = _split_top(m.group(1), "and")
+        parts = _split_top(m.group(1), "and", maxsplit=1)
         if len(parts) >= 2:
             children = [_parse_condition(part) for part in parts]
             if any(child is None for child in children):
@@ -504,7 +509,7 @@ def _parse_condition(s: str) -> dict | None:
 
     m = re.match(r"^either\s+(.*)$", s, re.I)
     if m:
-        parts = _split_top(_protect(m.group(1)), "or")
+        parts = _split_top(_protect(m.group(1)), "or", maxsplit=1)
         if len(parts) >= 2:
             children = [_parse_condition(part) for part in parts]
             if any(child is None for child in children):
