@@ -992,7 +992,7 @@ def _current_event_excluded(s: str) -> bool:
 # accepted consistently by f.dev_fail_30m, f.failed_25m,
 # f.failed_logins_{N}m and f.mins_since_fail.
 _FAILED_LOGIN_RE = re.compile(
-    r"\b(?:failed|unsuccessful)\s+(?:login|log\s*in|logins|attempts?\s+to\s+log\s*in)\b"
+    r"\b(?:failed|unsuccessful)\s+(?:to\s+)?(?:logins?|log\s*in|attempts?\s+to\s+log\s*in)\b"
     r"|\b(?:login|log\s*in|logins|attempts?\s+to\s+log\s*in)\s+"
     r"(?:that\s+)?(?:did\s+not|didn't|could\s+not|couldn't)\s+succeed\b"
     r"|\b(?:login|log\s*in|logins|attempts?\s+to\s+log\s*in)\s+"
