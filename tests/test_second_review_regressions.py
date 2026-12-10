@@ -6,7 +6,12 @@ the desk style (Rule Language 1.7).
 
 import pytest
 
-from app.compiler import _validate_parts, parse_rule_text
+from app.compiler import (
+    _choose_compilation,
+    _is_strict_valid,
+    _validate_parts,
+    parse_rule_text,
+)
 
 
 def leaf(fact, op="eq", value=None):
@@ -272,3 +277,49 @@ ALL_CASES = G1_CASES + G2_CASES + G3_CASES + G4_CASES + G5_CASES + G6_CASES
 @pytest.mark.parametrize("name,text,expected", ALL_CASES, ids=[c[0] for c in ALL_CASES])
 def test_second_review_case(name, text, expected):
     assert compiled(text) == expected, name
+
+
+# Runtime resolution policy when the deterministic parser and Groq disagree.
+def _parts(fact, op="gte", value=1, decision="APPROVE"):
+    return {
+        "when": leaf(fact, op, value),
+        "then": {"decision": decision, "reason": "NONE", "freeze": False},
+        "stop": False,
+    }
+
+
+def test_policy_null_side_loses():
+    assert _choose_compilation("t", None, _parts("event.amount")) == _parts("event.amount")
+    assert _choose_compilation("t", _parts("event.amount"), None) == _parts("event.amount")
+
+
+def test_policy_unknown_side_loses():
+    det = _parts("unknown.deadbeef")
+    llm = _parts("event.amount")
+    assert _choose_compilation("t", det, llm) == llm
+    assert _choose_compilation("t", llm, det) == llm
+
+
+def test_policy_both_valid_non_feature_uses_deterministic():
+    det = _parts("event.amount", "gte", 2)
+    llm = _parts("event.amount", "gt", 3)
+    assert _choose_compilation("t", det, llm) == det
+
+
+def test_policy_feature_question_prefers_strict_valid_llm():
+    det = _parts("f.out_sum_30m", "gte", 2)
+    llm = _parts("f.out_sum_30m_inc", "gte", 2)
+    assert _choose_compilation("t", det, llm) == llm
+
+
+def test_policy_feature_question_rejects_off_table_llm():
+    det = _parts("f.out_sum_30m", "gte", 2)
+    llm = _parts("f.made_up_window", "gte", 2)
+    assert not _is_strict_valid(llm)
+    assert _choose_compilation("t", det, llm) == det
+
+
+def test_policy_both_invalid_uses_deterministic():
+    det = _parts("unknown.aaa")
+    llm = _parts("unknown.bbb")
+    assert _choose_compilation("t", det, llm) == det

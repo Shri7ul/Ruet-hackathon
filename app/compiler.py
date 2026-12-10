@@ -1599,7 +1599,45 @@ def _has_unknown_fact(condition: dict) -> bool:
     return False
 
 
+def _condition_fact_names(condition: dict) -> set[str]:
+    if "fact" in condition:
+        return {str(condition["fact"])}
+    names: set[str] = set()
+    for key in ("all", "any"):
+        for child in condition.get(key, []) or []:
+            names |= _condition_fact_names(child)
+    if "not" in condition:
+        names |= _condition_fact_names(condition["not"])
+    return names
+
+
+def _is_strict_valid(parts: dict | None) -> bool:
+    """A valid compilation names only keywords from the Rule Language table."""
+    if parts is None:
+        return False
+    return all(
+        fact in EVENT_FIELDS or fact in KNOWN_FACTS
+        for fact in _condition_fact_names(parts["when"])
+    )
+
+
+def _is_feature_question(deterministic: dict, llm: dict) -> bool:
+    """True when the disagreement is about a feature, _inc variant or window."""
+    det_facts = _condition_fact_names(deterministic["when"])
+    llm_facts = _condition_fact_names(llm["when"])
+    if det_facts != llm_facts:
+        return any(fact.startswith("f.") for fact in det_facts | llm_facts)
+    return bool(det_facts & KNOWN_FEATURES)
+
+
 def _choose_compilation(text: str, deterministic: dict | None, llm: dict | None) -> dict | None:
+    """Pick one compilation and log every disagreement.
+
+    A `None` (null) result or any `unknown.*` / off-table keyword is invalid.
+    When only one side is valid, the valid one wins. When both are valid but
+    different, deterministic wins unless the question is about a feature,
+    _inc variant or window AND the LLM result passes strict table validation.
+    """
     if deterministic is None:
         return llm
     if llm is None:
@@ -1607,23 +1645,32 @@ def _choose_compilation(text: str, deterministic: dict | None, llm: dict | None)
     if deterministic == llm:
         return deterministic
 
-    det_known = not _has_unknown_fact(deterministic["when"])
-    llm_known = not _has_unknown_fact(llm["when"])
-    if det_known != llm_known:
-        chosen = deterministic if det_known else llm
-    elif not det_known:
-        # Both read an undefined fact; the model may know the phrase.
+    det_valid = _is_strict_valid(deterministic)
+    llm_valid = _is_strict_valid(llm)
+    if det_valid != llm_valid:
+        chosen = deterministic if det_valid else llm
+        reason = "only_valid_side"
+    elif not det_valid:
+        # Neither side is on-table; keep the deterministic parse (it never
+        # invents a keyword) rather than trusting an off-table LLM row.
+        chosen = deterministic
+        reason = "both_invalid"
+    elif _is_feature_question(deterministic, llm) and llm_valid:
         chosen = llm
+        reason = "strict_validated_llm_feature"
     else:
         chosen = deterministic
+        reason = "deterministic_default"
 
     source = "deterministic" if chosen is deterministic else "llm"
-    _DISAGREEMENTS.append(
-        {"text": text, "deterministic": deterministic, "llm": llm, "chosen": source}
-    )
+    _DISAGREEMENTS.append({
+        "text": text, "deterministic": deterministic, "llm": llm,
+        "chosen": source, "reason": reason,
+    })
     logger.warning(
-        "Compiler disagreement (%s chosen) on %r: deterministic=%s llm=%s",
+        "Compiler disagreement (%s chosen, reason=%s) on %r: deterministic=%s llm=%s",
         source,
+        reason,
         text,
         json.dumps(deterministic, sort_keys=True),
         json.dumps(llm, sort_keys=True),
