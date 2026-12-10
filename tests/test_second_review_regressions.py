@@ -81,7 +81,41 @@ G1_CASES = [
     ),
 ]
 
-ALL_CASES = G1_CASES
+# G2 — f.cust_amt_60m with reordered / paraphrased transfer+login wording.
+G2_CASES = [
+    case(
+        "G2 reviewer logins or transfers",
+        "If the sum of amounts over the logins or transfers of the same customer "
+        "in the 60 minutes before this event is at most 1000 Taka, approve it with no fraud reason, and keep checking the rest.",
+        "f.cust_amt_60m", "lte", 1000,
+    ),
+    case(
+        "G2 reviewer sent or logged in",
+        "If the sum of amounts sent or logged in by this customer in the 60 minutes before this one "
+        "is more than 50000 Taka, hold it for the analysts as card testing, and don't check any further rules.",
+        "f.cust_amt_60m", "gt", 50000, decision="HOLD", reason="CARD_TESTING", stop=True,
+    ),
+    case(
+        "G2 logged in or sent",
+        "If the total amount logged in or sent by the same customer in the last 60 minutes "
+        "is 75000 Taka or more, decline it as mule activity, and keep checking the rest.",
+        "f.cust_amt_60m", "gte", 75000, decision="DECLINE", reason="MULE_ACTIVITY",
+    ),
+    case(
+        "G2 transfers and logins",
+        "If the sum of the amounts of transfers and logins of this customer in the 60 minutes before this event "
+        "is less than 200 Taka, approve it with no fraud reason, and keep checking the rest.",
+        "f.cust_amt_60m", "lt", 200,
+    ),
+    case(
+        "G2 login or transfer singular",
+        "If the sum of amounts over a login or transfer by this customer in the 60 minutes before this one "
+        "is more than 30000 Taka, hold it for the analysts as card testing, and keep checking the rest.",
+        "f.cust_amt_60m", "gt", 30000, decision="HOLD", reason="CARD_TESTING",
+    ),
+]
+
+ALL_CASES = G1_CASES + G2_CASES
 
 
 @pytest.mark.parametrize("name,text,expected", ALL_CASES, ids=[c[0] for c in ALL_CASES])

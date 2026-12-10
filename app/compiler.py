@@ -372,6 +372,14 @@ _PROTECTED_PHRASES = [
     (r"transfers or logins", "transfers __OR__ logins"),
     (r"transfers and logins", "transfers __AND__ logins"),
     (r"logins or transfers", "logins __OR__ transfers"),
+    (r"transfer or login", "transfer __OR__ login"),
+    (r"login or transfer", "login __OR__ transfer"),
+    (r"transfers or login", "transfers __OR__ login"),
+    (r"login or transfers", "login __OR__ transfers"),
+    (r"logins or transfer", "logins __OR__ transfer"),
+    (r"transfer or logins", "transfer __OR__ logins"),
+    (r"sent or logged in", "sent __OR__ logged in"),
+    (r"logged in or sent", "logged in __OR__ sent"),
     (r"transfers or mfs cash-outs", "transfers __OR__ mfs cash-outs"),
     (r"transfers and mfs cash-outs", "transfers __AND__ mfs cash-outs"),
     (r"mfs cash-outs or transfers", "mfs cash-outs __OR__ transfers"),
@@ -771,9 +779,11 @@ def _detect_fact(s: str) -> str | None:
         if window == 15:
             return "f.senders_15m"
 
-    if has(r"transfers? (?:or|and) logins?") and has(r"\b60\b") and (
-        has(r"\btaka\b") or has(r"amount|sum|total")
-    ):
+    if (
+        has(r"transfers? (?:or|and) logins?")
+        or has(r"logins? (?:or|and) transfers?")
+        or has(r"sent (?:or|and) logged in|logged in (?:or|and) sent")
+    ) and has(r"\b60\b") and (has(r"\btaka\b") or has(r"amount|sum|total")):
         return "f.cust_amt_60m"
     if has(r"\bdevice\b") and has(r"\b10000\b") and has(r"\b60\b"):
         return "f.dev_big_60m"
