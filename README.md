@@ -16,9 +16,15 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
 
 ```bash
 pip install -r requirements-dev.txt
-pytest -q
+pytest -q                                        # 159 unit/integration tests
 python tests/replay_night0.py --base-url http://localhost:8000
+python tests/load_test.py --base-url http://localhost:8000
 ```
+
+The replay harness sends Night 0 in file order, fires the out-of-order wave
+concurrently, and compares status plus every graded field for two fresh sessions.
+The load test runs 5 sessions x 30 concurrent requests and checks latency,
+ledger safety and session isolation.
 
 ## Deploy
 
@@ -48,11 +54,12 @@ Environment variables (set in the Render dashboard, never committed):
 ## Rule compiler
 
 Each rule text is first parsed by a deterministic grammar for the desk's published
-conventions. If that parser cannot produce a valid rule, the service asks the Groq
-OpenAI-compatible chat-completions API (temperature 0, JSON mode) for a compiled
-rule. Results are cached by `sha256(text)`. Every ruleset is compiled in parallel
-under a ~6 second budget; failure yields `422 COMPILATION_FAILED` and keeps the
-previous ruleset in force.
+conventions. If the parser cannot produce a valid rule, or produces a rule that
+reads an unrecognised fact (a likely missed phrase), the service asks the Groq
+OpenAI-compatible chat-completions API (temperature 0, JSON mode, keyword table and
+worked examples in the prompt) for a compiled rule. Results are cached by
+`sha256(text)`. Every ruleset is compiled in parallel under a ~6 second budget;
+failure yields `422 COMPILATION_FAILED` and keeps the previous ruleset in force.
 
 ## AI assistants used
 

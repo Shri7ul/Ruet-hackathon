@@ -202,6 +202,8 @@ def _split_list(s: str) -> list[str]:
 
 
 _PROTECTED_PHRASES = [
+    (r"missing or null", "missing __OR__ null"),
+    (r"missing or is null", "missing __OR__ is null"),
     (r"transfers or logins", "transfers __OR__ logins"),
     (r"transfers and logins", "transfers __AND__ logins"),
     (r"logins or transfers", "logins __OR__ transfers"),
@@ -312,7 +314,7 @@ def _parse_condition(s: str) -> dict | None:
 
     m = re.match(r"^either\s+(.*)$", s, re.I)
     if m:
-        parts = _split_top(m.group(1), "or")
+        parts = _split_top(_protect(m.group(1)), "or")
         if len(parts) >= 2:
             children = [_parse_condition(part) for part in parts]
             if any(child is None for child in children):
@@ -476,9 +478,12 @@ def _detect_fact(s: str) -> str | None:
         has(r"\bago\b") or has(r"minutes since")
     ):
         return "f.mins_since_login"
-    if has(r"outgoing payment|transfer|mfs cash-out|card payment|bill payment") and has(
-        r"\b(last|latest)\b"
-    ) and has(r"\bago\b") and has(r"account"):
+    if (
+        has(r"outgoing payment|transfer|mfs cash-out|card payment|bill payment")
+        and has(r"\b(last|latest)\b")
+        and (has(r"\bago\b") or has(r"minutes since"))
+        and has(r"account")
+    ):
         return "f.mins_since_out"
 
     # Device-specific failed-login count comes before the generic customer one.
@@ -510,7 +515,9 @@ def _detect_fact(s: str) -> str | None:
                 return "f.out_cnt_60m"
             return f"f.out_count_{window}m"
 
-    if has(r"new payee|never paid") and has(r"\btaka\b") and has(r"\b90\b"):
+    if has(r"new payee|never paid|first[_ ]seen") and has(r"\b90\b") and (
+        has(r"\btaka\b") or has(r"\b(sum|total|amount)\b")
+    ) and (has(r"new payee|never paid") or has(r"missing|null|never")):
         return "f.out_new_sum_90m"
 
     if has(r"\bagent") and has(r"different") and has(r"\b90\b"):
@@ -543,16 +550,23 @@ def _detect_fact(s: str) -> str | None:
     if has(r"mfs cash-out") and has(r"\b(number|times|made)\b") and has(r"\b10\b"):
         return "f.cashouts_10m"
 
-    if has(r"different") and has(r"accounts?") and has(r"\b(sent|paid)\b") and has(r"payee|counterparty"):
+    if (
+        has(r"different")
+        and has(r"payee|counterparty")
+        and has(r"transfer|sent|paid|send")
+        and has(r"senders?|payers?|accounts?")
+    ):
         window = _window_from_text(lower)
-        if window == 60 and not has(r"including this one"):
-            return "f.payers_60m"
+        includes_current = has(
+            r"including (?:this|the current)|counting (?:this|the current)|"
+            r"this (?:one|event) (?:also )?counts|up to and including"
+        )
+        if window == 60:
+            return "f.senders_to_cp_60m" if includes_current else "f.payers_60m"
         if window == 30:
             return "f.cp_senders_30m"
         if window == 15:
             return "f.senders_15m"
-        if window == 60:
-            return "f.senders_to_cp_60m"
 
     if has(r"transfers? (?:or|and) logins?") and has(r"\b60\b") and (
         has(r"\btaka\b") or has(r"amount|sum|total")
@@ -576,9 +590,9 @@ def _detect_fact(s: str) -> str | None:
             return "f.last_out_memo"
         if has(r"transfer"):
             return "f.last_memo"
-    if has(r"password reset") and has(r"\b(method|by)\b"):
+    if has(r"password reset") and has(r"\b(last|latest|earlier)\b") and has(r"\b(method|by)\b"):
         return "f.last_reset_method"
-    if has(r"new device") and has(r"device change|latest"):
+    if has(r"new[_ ]device") and has(r"device change|latest"):
         return "f.new_device"
 
     # Built-ins.
@@ -600,36 +614,40 @@ def _detect_fact(s: str) -> str | None:
         return "counterparty.mins_since_beneficiary_add"
 
     # Event fields.
-    if has(r"payee account|counterparty account|account of the payee"):
+    if has(r"event type|type of (?:this|the) event|it'?s a transfer|this is a transfer"):
+        return "event.type"
+    if has(r"payee'?s? account|counterparty'?s? account|account of the payee"):
         return "event.counterparty.account_id"
-    if has(r"payee bank|counterparty bank"):
+    if has(r"payee'?s? bank|counterparty'?s? bank|bank of the payee"):
         return "event.counterparty.bank"
-    if has(r"payee name|counterparty name"):
+    if has(r"payee'?s? name|counterparty'?s? name|name of the payee"):
         return "event.counterparty.name"
-    if has(r"first seen"):
+    if has(r"first[_ ]seen|first paid this payee"):
         return "event.counterparty.first_seen"
     if has(r"old device"):
         return "event.old_device_id"
-    if has(r"new device"):
+    if has(r"new[_ ]device"):
         return "event.new_device_id"
     if has(r"merchant") and has(r"country"):
         return "event.merchant.country"
-    if has(r"merchant") and has(r"category"):
+    if has(r"merchant") and has(r"category|sells"):
         return "event.merchant.category"
-    if has(r"merchant") and has(r"\bid\b"):
+    if has(r"merchant") and (has(r"\bid\b") or has(r"\bmerchant\b\s*$")):
         return "event.merchant.id"
-    if has(r"bill(?:er)? category|category of the bill"):
+    if has(r"bill(?:er)? category|category of the bill|kind of bill"):
         return "event.biller_category"
-    if has(r"source country"):
+    if has(r"source country|country (?:of|the) (?:incoming )?remittance|remittance.*(?:from|came)"):
         return "event.source_country"
-    if has(r"\bsource\b"):
+    if has(r"paid the salary|salary (?:was )?paid by|who paid the salary|\bsource\b"):
         return "event.source"
-    if has(r"ref(?:erence)? seq"):
+    if has(r"ref(?:erence)? seq|seq of the (?:earlier )?event|analyst verdict is about"):
         return "event.ref_seq"
     if has(r"\bverdict\b"):
         return "event.verdict"
-    if has(r"\bmethod\b"):
+    if has(r"\bmethod\b|how the password was reset"):
         return "event.method"
+    if has(r"\bmfs agent\b|\bagent id\b|\bagent\b"):
+        return "event.agent_id"
     if has(r"beneficiary") and has(r"\bbank\b"):
         return "event.beneficiary.bank"
     if has(r"beneficiary") and has(r"\bname\b"):
@@ -642,7 +660,7 @@ def _detect_fact(s: str) -> str | None:
         return "event.customer.last_active_days"
     if has(r"average monthly|monthly average"):
         return "event.customer.avg_monthly_out"
-    if has(r"home geo"):
+    if has(r"home geo|home (?:city|district|town)|usual (?:city|district|town)"):
         return "event.customer.home_geo"
     if has(r"customer id|customer's id"):
         return "event.customer.id"
@@ -656,17 +674,17 @@ def _detect_fact(s: str) -> str | None:
         return "event.rail"
     if has(r"\bmemo\b"):
         return "event.memo"
-    if has(r"\bgeo\b|place where"):
+    if has(r"\bgeo\b|\bplace\b|where (?:this|the) (?:event|transaction) (?:was|is) made"):
         return "event.geo"
     if has(r"\bdevice\b"):
         return "event.device_id"
     if has(r"\bcard\b"):
         return "event.card_id"
-    if has(r"account id|account_id"):
+    if has(r"account id|account_id|own account|\bthe account\b"):
         return "event.account_id"
     if has(r"\bamount\b"):
         return "event.amount"
-    if has(r"\bsuccess\b|succeeded|failed to log in|login failed"):
+    if has(r"\bsuccess\b|succeeded|failed to log in|login failed|login worked|whether the login"):
         return "event.success"
     if has(r"is a transfer|it'?s a transfer|event type"):
         return "event.type"
@@ -829,7 +847,7 @@ def _parse_leaf(s: str) -> dict | None:
         # Keep the rule compilable instead of failing the whole ruleset.
         fact = "unknown." + hashlib.sha1(s.encode("utf-8")).hexdigest()[:12]
 
-    if re.search(r"\bis missing(?: or null)?\b", s, re.I):
+    if re.search(r"\bis (?:missing|null)(?: or null)?\s*$", s, re.I):
         return {"fact": fact, "op": "is_missing", "value": None}
 
     m = re.search(r"contains any of (?:these|the following)(?:,? ignoring case)?\s*:\s*(.*)$", s, re.I)
@@ -863,6 +881,11 @@ def _parse_leaf(s: str) -> dict | None:
     enum_value = _enum_value(s, fact)
     if enum_value is not None:
         return {"fact": fact, "op": "eq", "value": enum_value}
+
+    # A quoted value is always a string and always wins over digit extraction.
+    quoted = _quoted(s)
+    if quoted:
+        return {"fact": fact, "op": "eq", "value": quoted[0]}
 
     if fact in {
         "event.memo",
@@ -1126,6 +1149,18 @@ _CACHE: dict[str, dict] = {}
 _SEMAPHORE = asyncio.Semaphore(4)
 
 
+def _has_unknown_fact(condition: dict) -> bool:
+    if "fact" in condition:
+        return str(condition["fact"]).startswith("unknown.")
+    if "all" in condition:
+        return any(_has_unknown_fact(child) for child in condition["all"])
+    if "any" in condition:
+        return any(_has_unknown_fact(child) for child in condition["any"])
+    if "not" in condition:
+        return _has_unknown_fact(condition["not"])
+    return False
+
+
 async def compile_rule_text(text: str) -> dict | None:
     key = hashlib.sha256(text.encode("utf-8")).hexdigest()
     cached = _CACHE.get(key)
@@ -1134,6 +1169,13 @@ async def compile_rule_text(text: str) -> dict | None:
 
     parts = parse_rule_text(text)
     validated = _validate_parts(parts)
+    # An unrecognised phrase may be a defined keyword the parser missed.
+    # Ask the model for a second opinion; keep the deterministic result if it
+    # is unavailable (no key, timeout, or invalid output).
+    if validated is not None and _has_unknown_fact(validated["when"]):
+        alternative = await _llm_compile(text)
+        if alternative is not None:
+            validated = alternative
     if validated is None:
         validated = await _llm_compile(text)
     if validated is None:

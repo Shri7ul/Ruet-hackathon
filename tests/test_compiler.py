@@ -229,6 +229,179 @@ def test_unknown_fact_compiles_to_missing_leaf():
     assert compiled["when"]["value"] == 80
 
 
+FEATURE_RULES = [
+    (
+        "If the number of different accounts that sent transfers to the same payee account in the 30 minutes before this event is 3 or more, decline it as mule activity, and keep checking the rest.",
+        {"fact": "f.cp_senders_30m", "op": "gte", "value": 3},
+    ),
+    (
+        "If the number of different senders to the same payee account in the 15 minutes before this event is at least 2, hold it as mule activity, and keep checking the rest.",
+        {"fact": "f.senders_15m", "op": "gte", "value": 2},
+    ),
+    (
+        "If the number of different accounts that paid the same payee account in the 60 minutes before this event is 4 or more, decline it as mule activity, and keep checking the rest.",
+        {"fact": "f.payers_60m", "op": "gte", "value": 4},
+    ),
+    (
+        "If the number of different accounts that sent transfers to the same payee account in the 60 minutes before this event, including this one, is 4 or more, decline it as mule activity, and keep checking the rest.",
+        {"fact": "f.senders_to_cp_60m", "op": "gte", "value": 4},
+    ),
+    (
+        "If the sum of amounts sent to a payee with first_seen missing or null in the 90 minutes before this event is at least 50000 Taka, hold it as mule activity, and keep checking the rest.",
+        {"fact": "f.out_new_sum_90m", "op": "gte", "value": 50000},
+    ),
+    (
+        'If the new_device_id of the latest earlier device change is "D-9", decline it as an account takeover, and keep checking the rest.',
+        {"fact": "f.new_device", "op": "eq", "value": "D-9"},
+    ),
+    (
+        "If the minutes since the latest earlier outgoing payment of the same account is 10 or less, hold it as an account takeover, and keep checking the rest.",
+        {"fact": "f.mins_since_out", "op": "lte", "value": 10},
+    ),
+    (
+        "If the number of different agents used for the MFS cash-outs of the same account in the 90 minutes before this event is 2 or more, decline it as mule activity, and keep checking the rest.",
+        {"fact": "f.agents_90m", "op": "gte", "value": 2},
+    ),
+    (
+        "If the largest amount among the MFS cash-outs of the same account in the 45 minutes before this event is more than 20000, hold it as mule activity, and keep checking the rest.",
+        {"fact": "f.cash_max_45m", "op": "gt", "value": 20000},
+    ),
+    (
+        "If the sum of amounts over the transfers or logins of the same customer in the 60 minutes before this event is at least 100000 Taka, decline it as an account takeover, and keep checking the rest.",
+        {"fact": "f.cust_amt_60m", "op": "gte", "value": 100000},
+    ),
+    (
+        "If the number of different customers among the logins or transfers of the same device in the 60 minutes before this event is 3 or more, decline it as mule activity, and keep checking the rest.",
+        {"fact": "f.dev_people_60m", "op": "gte", "value": 3},
+    ),
+    (
+        "If the number of different devices used in logins of the same customer in the 60 minutes before this event is 2 or more, hold it as an account takeover, and keep checking the rest.",
+        {"fact": "f.devices_60m", "op": "gte", "value": 2},
+    ),
+    (
+        "If the largest amount among the transfers from the same account in the 60 minutes before this event is more than 50000, decline it as mule activity, and keep checking the rest.",
+        {"fact": "f.tr_max_60m", "op": "gt", "value": 50000},
+    ),
+    (
+        "If the memo of the latest earlier transfer of the same account is \"Rent\", decline it as mule activity, and keep checking the rest.",
+        {"fact": "f.last_memo", "op": "eq", "value": "Rent"},
+    ),
+    (
+        "If the memo of the latest earlier transfer or MFS cash-out of the same account contains any of these, ignoring case: \"loan\", \"ঋণ\", hold it as mule activity, and keep checking the rest.",
+        {"fact": "f.last_out_memo", "op": "contains_any", "value": ["loan", "ঋণ"]},
+    ),
+]
+
+
+@pytest.mark.parametrize("text,leaf", FEATURE_RULES)
+def test_feature_phrases_compile(text, leaf):
+    compiled = parse_rule_text(text)
+    assert compiled is not None, text
+    assert compiled["when"] == leaf
+
+
+EVENT_FIELD_RULES = [
+    (
+        'If the payee\'s account is "A-9", decline it as mule activity, and keep checking the rest.',
+        {"fact": "event.counterparty.account_id", "op": "eq", "value": "A-9"},
+    ),
+    (
+        'If the payee\'s bank is "DBBL", hold it as mule activity, and keep checking the rest.',
+        {"fact": "event.counterparty.bank", "op": "eq", "value": "DBBL"},
+    ),
+    (
+        'If the payee\'s name is "Karim", decline it as mule activity, and keep checking the rest.',
+        {"fact": "event.counterparty.name", "op": "eq", "value": "Karim"},
+    ),
+    (
+        'If the merchant category is "GROCERY", hold it as card testing, and keep checking the rest.',
+        {"fact": "event.merchant.category", "op": "eq", "value": "GROCERY"},
+    ),
+    (
+        'If the old device is "D-1", decline it as an account takeover, and keep checking the rest.',
+        {"fact": "event.old_device_id", "op": "eq", "value": "D-1"},
+    ),
+    (
+        'If the new device is "D-2", decline it as an account takeover, and keep checking the rest.',
+        {"fact": "event.new_device_id", "op": "eq", "value": "D-2"},
+    ),
+    (
+        'If the MFS agent is "AG-3", hold it as mule activity, and keep checking the rest.',
+        {"fact": "event.agent_id", "op": "eq", "value": "AG-3"},
+    ),
+    (
+        'If the customer\'s usual city is "Dhaka", decline it as mule activity, and keep checking the rest.',
+        {"fact": "event.customer.home_geo", "op": "eq", "value": "Dhaka"},
+    ),
+    (
+        'If the place where this event was made is "Chattogram", decline it as mule activity, and keep checking the rest.',
+        {"fact": "event.geo", "op": "eq", "value": "Chattogram"},
+    ),
+    (
+        'If the bill category is "ELECTRICITY", hold it as mule activity, and keep checking the rest.',
+        {"fact": "event.biller_category", "op": "eq", "value": "ELECTRICITY"},
+    ),
+    (
+        'If the salary was paid by "ACME", approve it with no fraud reason, and keep checking the rest.',
+        {"fact": "event.source", "op": "eq", "value": "ACME"},
+    ),
+    (
+        'If the incoming remittance came from "UAE", hold it as mule activity, and keep checking the rest.',
+        {"fact": "event.source_country", "op": "eq", "value": "UAE"},
+    ),
+    (
+        'If the password reset method is "CALL_CENTER", decline it as an account takeover, and keep checking the rest.',
+        {"fact": "event.method", "op": "eq", "value": "CALL_CENTER"},
+    ),
+    (
+        "If the ref seq is 3, decline it as mule activity, and keep checking the rest.",
+        {"fact": "event.ref_seq", "op": "eq", "value": 3},
+    ),
+    (
+        "If the event type is TRANSFER, decline it as mule activity, and keep checking the rest.",
+        {"fact": "event.type", "op": "eq", "value": "TRANSFER"},
+    ),
+    (
+        'If the account is "A-113", decline it as mule activity, and keep checking the rest.',
+        {"fact": "event.account_id", "op": "eq", "value": "A-113"},
+    ),
+]
+
+
+@pytest.mark.parametrize("text,leaf", EVENT_FIELD_RULES)
+def test_event_field_phrases_compile(text, leaf):
+    compiled = parse_rule_text(text)
+    assert compiled is not None, text
+    assert compiled["when"] == leaf
+
+
+def test_every_feature_description_maps_to_its_keyword():
+    """The table's plain-English column is written in the desk's style."""
+    import re
+    from pathlib import Path
+
+    from app.compiler import _detect_fact
+
+    table = Path(__file__).resolve().parent.parent / "app" / "keyword_table.md"
+    mismatches = []
+    for line in table.read_text(encoding="utf-8").splitlines():
+        m = re.match(r"\| (f\.[a-z0-9_]+) \| (.+?) \|", line)
+        if not m:
+            continue
+        keyword, description = m.group(1), m.group(2)
+        phrase = description.split(";")[0].rstrip(".")
+        if phrase.startswith("Same"):
+            continue
+        # The table cannot express "including this one", so this alias is
+        # indistinguishable from f.payers_60m here; rule-level tests cover it.
+        if keyword == "f.senders_to_cp_60m":
+            continue
+        detected = _detect_fact(phrase)
+        if detected != keyword:
+            mismatches.append((keyword, detected, phrase))
+    assert not mismatches, mismatches
+
+
 def test_validate_parts_rejects_bad_values():
     assert _validate_parts({
         "when": {"fact": "event.amount", "op": "gte", "value": "60"},

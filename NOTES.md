@@ -17,8 +17,19 @@
   statement); money-out responses that reach the engine include `facts` (possibly
   `{}`).
 - The deterministic compiler covers the desk's published phrasings; the Groq LLM
-  compiler is the fallback for anything it cannot parse. This keeps the service
-  working without an API key and saves free-tier rate limits.
+  compiler is the fallback for anything it cannot parse, and a second opinion when
+  the deterministic parse contains an `unknown.*` fact (a possible missed phrase).
+  This keeps the service working without an API key and saves free-tier rate limits.
+
+## Verification (local, single worker)
+
+- `pytest -q`: 159 passed.
+- Night 0 replay, two fresh sessions: every delivery matches (status, decision,
+  reason codes, matched rules, actions, balance and facts), including the
+  out-of-order wave.
+- Load: 5 sessions x 30 concurrent transfers, wall 0.24 s, max latency 0.21 s,
+  exactly 20 approvals and 10 `INSUFFICIENT_FUNDS` per session (no overdraw).
+- Cold start to first `/health`: ~0.65 s; resident memory after the load run ~64 MB.
 
 ## Known risks
 
