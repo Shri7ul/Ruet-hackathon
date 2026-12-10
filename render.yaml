@@ -12,6 +12,6 @@ services:
       - key: GROQ_API_KEY
         sync: false
       - key: COMPILER_MODEL
-        value: llama-3.3-70b-versatile
+        value: qwen/qwen3.8-27b
       - key: COMPILER_MODEL_FALLBACKS
-        value: llama-3.1-8b-instant
+        value: openai/gpt-oss-120b

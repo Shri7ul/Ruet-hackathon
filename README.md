@@ -19,6 +19,7 @@ pip install -r requirements-dev.txt
 pytest -q                                        # 162 unit/integration tests
 python tests/replay_night0.py --base-url http://localhost:8000
 python tests/load_test.py --base-url http://localhost:8000
+python scripts/groq_smoke.py                     # live LLM check, needs GROQ_API_KEY
 ```
 
 The replay harness sends Night 0 in file order, fires the out-of-order wave
@@ -37,9 +38,12 @@ uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
 
 Environment variables (set in the Render dashboard, never committed):
 
-- `GROQ_API_KEY` (required for the LLM compiler fallback)
-- `COMPILER_MODEL` (default `llama-3.3-70b-versatile`)
-- `COMPILER_MODEL_FALLBACKS` (comma-separated)
+- `GROQ_API_KEY` (enables the LLM compiler; deterministic parser works without it)
+- `COMPILER_MODEL` (default `qwen/qwen3.8-27b`)
+- `COMPILER_MODEL_FALLBACKS` (comma-separated, default `openai/gpt-oss-120b`)
+
+Locally, copy `.env.example` to `.env` and fill the key. The app fills only
+missing environment variables from `.env`; real environment variables win.
 
 ## Architecture
 
@@ -53,13 +57,19 @@ Environment variables (set in the Render dashboard, never committed):
 
 ## Rule compiler
 
-Each rule text is first parsed by a deterministic grammar for the desk's published
-conventions. If the parser cannot produce a valid rule, or produces a rule that
-reads an unrecognised fact (a likely missed phrase), the service asks the Groq
-OpenAI-compatible chat-completions API (temperature 0, JSON mode, keyword table and
-worked examples in the prompt) for a compiled rule. Results are cached by
-`sha256(text)`. Every ruleset is compiled in parallel under a ~6 second budget;
-failure yields `422 COMPILATION_FAILED` and keeps the previous ruleset in force.
+When a key is configured, every rule text is compiled by both layers in parallel:
+the deterministic grammar for the desk's published conventions and the Groq
+OpenAI-compatible chat-completions API (temperature 0, JSON mode, compact keyword
+table and a worked example in the prompt). If they agree, the result is used; if
+they disagree, a strictly valid rule with only known keyword-table facts wins,
+otherwise the deterministic result wins for simple texts and the LLM for texts the
+parser marks low-confidence. Disagreements are logged to a bounded in-memory list
+(no HTTP endpoint). Results are cached by `sha256(text)`. Every ruleset is compiled
+in parallel under a ~6 second budget; failure yields `422 COMPILATION_FAILED` and
+keeps the previous ruleset in force.
+
+The prompt is kept compact (~1.6K tokens) because the Groq free tier allows 8K
+tokens/minute; the full table in `app/keyword_table.md` is for humans and tests.
 
 ## AI assistants used
 

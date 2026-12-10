@@ -17,6 +17,7 @@ import logging
 import os
 import re
 import unicodedata
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -91,33 +92,89 @@ EVENT_FIELDS = {
     "event.verdict",
 }
 
-KEYWORD_TABLE = (Path(__file__).with_name("keyword_table.md")).read_text(encoding="utf-8")
+# Compact prompt: the free Groq tier allows 8000 tokens/minute, so the system
+# prompt must stay small enough to compile a multi-rule ruleset. The full table
+# lives in app/keyword_table.md for humans and tests.
+COMPACT_TABLE = """EVENT FIELDS
+event.type event name; event.amount money amount (Taka); event.account_id customer's own account
+event.customer.id customer id; event.customer.segment STUDENT|SALARIED|BUSINESS|ELDERLY|EXPAT_FAMILY|GENERAL
+event.customer.age_band 18-25|26-35|36-45|46-59|60+; event.customer.account_age_days days since opened
+event.customer.last_active_days days since last active; event.customer.avg_monthly_out average monthly outgoing
+event.customer.home_geo home city/district; event.geo event place; event.device_id device
+event.rail NPSB|BEFTN|RTGS|INTERNAL; event.memo transfer/cash-out memo
+event.counterparty.account_id payee account; event.counterparty.bank payee bank; event.counterparty.name payee name
+event.counterparty.first_seen date first paid this payee, null if never
+event.agent_id MFS agent; event.card_id card; event.merchant.id merchant
+event.merchant.category merchant category; event.merchant.country merchant country
+event.entry_mode ONLINE|POS; event.biller_category bill category
+event.source salary source; event.source_country remittance source country; event.success login success
+event.old_device_id old device; event.new_device_id new device; event.method password reset method
+event.beneficiary.account_id saved beneficiary account; event.beneficiary.bank saved beneficiary bank
+event.beneficiary.name saved beneficiary name; event.ref_seq seq an analyst verdict refers to
+event.verdict FRAUD|LEGIT
 
-SYSTEM_PROMPT = f"""You are the rule compiler for Night Watch, a bank fraud rule engine.
-Translate exactly one rule text into the exact JSON rule the engine runs.
+BUILT-INS
+account.balance spendable balance before this event (money-out); txn.hour Dhaka hour 0-23 (money-out)
+txn.geo_is_home geo equals customer.home_geo; txn.amount_pct_of_monthly_avg floor(amount*100/max(1,avg_monthly_out))
+counterparty.is_new transfer to a payee never paid before (first_seen null)
+counterparty.first_seen_days days since first paid this payee; counterparty.confirmed_fraud payee confirmed fraudster
+counterparty.mins_since_beneficiary_add minutes since this payee was added as beneficiary
 
-Return ONLY one JSON object, no markdown, no prose:
-{{"when": <condition>, "then": {{"decision": "APPROVE|HOLD|DECLINE", "reason": "ACCOUNT_TAKEOVER|MULE_ACTIVITY|SOCIAL_ENGINEERING_SCAM|CARD_TESTING|DORMANT_REACTIVATION|NONE", "freeze": true|false}}, "stop": true|false}}
+FEATURES (same key as current event; window inclusive; "+cur" means current event counts, else earlier only)
+f.agents_90m distinct agent ids, cash-outs same account, 90m +cur
+f.bills_20m bill payments same account, 20m
+f.card_30m card payments same card, 30m; f.card_txn_15m 15m; f.card_count_10m 10m; f.card_cnt_5m 5m
+f.card_max_120m max amount card payments same card, 120m +cur; f.card_max_30m 30m
+f.cash_count_60m cash-outs same customer, 60m; f.cash_max_45m max amount cash-outs same account, 45m
+f.cashouts_10m cash-outs same account, 10m
+f.cp_senders_30m distinct sender accounts to same payee, 30m +cur; f.senders_15m 15m +cur
+f.senders_to_cp_60m distinct sender accounts to same payee, 60m +cur; f.payers_60m 60m
+f.cust_amt_60m sum amount over transfers+logins same customer, 60m, skip events without amount
+f.dev_big_60m transfers+cash-outs same device amount>=10000, 60m
+f.dev_fail_30m failed logins same device, 30m; f.dev_people_60m distinct customers logins+transfers same device, 60m
+f.devices_60m distinct devices in logins same customer, 60m
+f.failed_25m failed logins same customer, 25m; f.failed_logins_20m 20m; f.failed_logins_30m 30m
+f.failed_logins_45m 45m; f.failed_logins_60m 60m
+f.out_count_10m outgoing payments (transfer,cash-out,card,bill) same account, 10m
+f.out_count_15m 15m; f.out_count_20m 20m; f.out_count_25m 25m; f.out_count_30m 30m; f.out_cnt_60m 60m
+f.out_sum_15m sum outgoing same account, 15m; f.out_sum_30m 30m; f.out_sum_60m 60m; f.out_sum_90m 90m
+f.out_sum_30m_inc sum outgoing same account, 30m +cur
+f.out_new_sum_90m sum transfers same account to payee with first_seen null, 90m
+f.small_card_10m card payments same card amount<=100, 10m
+f.tr_max_60m max amount transfers same account, 60m
+f.last_memo latest earlier transfer memo same account; f.last_out_memo latest earlier transfer/cash-out memo same account
+f.last_reset_method latest earlier password reset method same customer
+f.new_device latest earlier device change new_device_id same customer
+f.mins_since_device_change minutes since latest device change same customer; f.mins_since_sim_swap SIM swap
+f.mins_since_reset password reset; f.mins_since_fail failed login; f.mins_since_login successful login
+f.mins_since_out latest outgoing payment same account
 
-Condition forms:
-{{"fact": "<keyword>", "op": "<operator>", "value": <value>}}
-{{"all": [<condition>, ...]}}   (empty all is true)
-{{"any": [<condition>, ...]}}   (empty any is false)
-{{"not": <condition>}}
+CONVENTIONS
+"X or more"/"at least X"=gte; "X or less"/"no more than X"=lte; "more than X"=gt; "less than X"=lt.
+"is not equal to"/"is something other than"=neq; "is one of"=in; "is none of"=not_in; "contains any of these, ignoring case"=contains_any; "is missing or null"=is_missing.
+"it is not the case that ..."=not over the whole following group.
+"both A and B"/"all of these"/"three things come together"=all; "either A or B"/"any one of these"=any.
+Empty list "one of an empty list, which is never true"=in []; empty group "all of an empty list ... always true"=all [].
+Quoted values keep exact case and Bangla. Booleans true/false; null null. "the number 1"=1; "the string \"7000\""="7000".
+Enum phrases: "sent by RTGS"=rail eq RTGS; "elderly"=segment ELDERLY; "aged 60 or more"=age_band eq "60+".
+Outcome words: approve it=APPROVE; hold it (for the analysts)=HOLD; decline it=DECLINE.
+Reasons: as an account takeover=ACCOUNT_TAKEOVER; as mule activity=MULE_ACTIVITY; as a social engineering scam=SOCIAL_ENGINEERING_SCAM; as card testing=CARD_TESTING; as a dormant reactivation=DORMANT_REACTIVATION; with no fraud reason=NONE.
+Freeze only when "freeze the account". stop=true for "don't check any further rules", false for "keep checking the rest".
+"""
 
-Operators: eq, neq, gt, gte, lt, lte, in, not_in, contains_any, is_missing.
-- eq/neq: same JSON type; strings case-sensitive exact; booleans are not numbers.
-- gt/gte/lt/lte: fact must be a number, not a boolean.
-- in/not_in: value is an array; elements of a different type never equal; empty array: in=false, not_in=true.
-- contains_any: fact must be a string; value is an array of strings; NFC-normalize and lower-case; substring; empty array false; empty-string element matches any present string.
-- is_missing: fact is missing or null.
-- Missing/null/type mismatch makes a leaf FALSE for every operator except is_missing, including neq and not_in. A surrounding not turns that false into true.
+SYSTEM_PROMPT = f"""You compile exactly one Night Watch fraud rule into JSON.
 
-Use ONLY keywords from this table. If the text mentions something not in the table,
-use a fact name like "unknown.<slug>" (it will evaluate as missing); do not invent
-another keyword. Do not add conditions the text does not say.
+Return ONLY: {{"when":<condition>,"then":{{"decision":"APPROVE|HOLD|DECLINE","reason":"ACCOUNT_TAKEOVER|MULE_ACTIVITY|SOCIAL_ENGINEERING_SCAM|CARD_TESTING|DORMANT_REACTIVATION|NONE","freeze":true|false}},"stop":true|false}}
 
-{KEYWORD_TABLE}
+condition = {{"fact":"<keyword>","op":"<operator>","value":<value>}} | {{"all":[condition,...]}} | {{"any":[condition,...]}} | {{"not":condition}}
+Operators: eq neq gt gte lt lte in not_in contains_any is_missing.
+Types: eq/neq need the same JSON type; booleans are not numbers; gt/gte/lt/lte need a number; in/not_in need an array; contains_any needs an array of strings. Missing/null/type mismatch makes a leaf false except is_missing.
+Use only these keywords; anything not listed becomes "unknown.<slug>" (missing), never invent a keyword. Add nothing the text does not say.
+
+{COMPACT_TABLE}
+
+Example: "If the amount is 50000 or more, decline it as an account takeover, and don't check any further rules."
+{{"when":{{"fact":"event.amount","op":"gte","value":50000}},"then":{{"decision":"DECLINE","reason":"ACCOUNT_TAKEOVER","freeze":false}},"stop":true}}
 
 Output the JSON object only.
 """
@@ -931,8 +988,8 @@ def _parse_leaf(s: str) -> dict | None:
 
 
 def _models() -> list[str]:
-    primary = os.getenv("COMPILER_MODEL", "llama-3.3-70b-versatile")
-    fallbacks = os.getenv("COMPILER_MODEL_FALLBACKS", "llama-3.1-8b-instant")
+    primary = os.getenv("COMPILER_MODEL", "qwen/qwen3.8-27b")
+    fallbacks = os.getenv("COMPILER_MODEL_FALLBACKS", "openai/gpt-oss-120b")
     models = [primary] + [part.strip() for part in fallbacks.split(",") if part.strip()]
     seen = set()
     result = []
@@ -943,10 +1000,12 @@ def _models() -> list[str]:
     return result
 
 
-async def _groq_chat(messages: list[dict], model: str, timeout: float = 4.0) -> str | None:
+async def _groq_chat(
+    messages: list[dict], model: str, timeout: float = 4.0
+) -> tuple[str | None, str]:
     api_key = os.getenv("GROQ_API_KEY")
     if not api_key:
-        return None
+        return None, "no_key"
     payload = {
         "model": model,
         "messages": messages,
@@ -962,9 +1021,19 @@ async def _groq_chat(messages: list[dict], model: str, timeout: float = 4.0) -> 
                 headers=headers,
                 json=payload,
             )
+            if response.status_code == 400 and "json" in response.text.lower():
+                # Some models reject response_format for a given prompt; retry
+                # once without it and rely on the prompt plus JSON extraction.
+                fallback_payload = dict(payload)
+                fallback_payload.pop("response_format", None)
+                response = await client.post(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    headers=headers,
+                    json=fallback_payload,
+                )
     except (httpx.HTTPError, asyncio.TimeoutError) as exc:
-        logger.warning("Groq request failed: %s", exc)
-        return None
+        logger.warning("Groq request failed: %s", type(exc).__name__)
+        return None, "timeout" if isinstance(exc, asyncio.TimeoutError) else "network"
 
     if response.status_code == 429:
         retry_after = response.headers.get("retry-after")
@@ -974,16 +1043,16 @@ async def _groq_chat(messages: list[dict], model: str, timeout: float = 4.0) -> 
             delay = 0.25
         await asyncio.sleep(delay)
         logger.warning("Groq 429 rate limit")
-        return None
+        return None, "http_429"
     if response.status_code != 200:
-        logger.warning("Groq HTTP %s: %s", response.status_code, response.text[:200])
-        return None
+        logger.warning("Groq HTTP %s", response.status_code)
+        return None, f"http_{response.status_code}"
     try:
         data = response.json()
-        return data["choices"][0]["message"]["content"]
+        return data["choices"][0]["message"]["content"], ""
     except (KeyError, IndexError, ValueError) as exc:
-        logger.warning("Groq response parse failed: %s", exc)
-        return None
+        logger.warning("Groq response parse failed: %s", type(exc).__name__)
+        return None, "parse"
 
 
 def _extract_json_object(text: str) -> Any:
@@ -1114,21 +1183,27 @@ def _validate_parts(parts: Any) -> dict | None:
     }
 
 
-async def _llm_compile(text: str) -> dict | None:
+async def _llm_compile_meta(text: str) -> tuple[dict | None, str | None, str]:
+    """Compile with the LLM, returning (parts, model, error detail)."""
+    if os.getenv("NIGHTWATCH_DISABLE_LLM"):
+        return None, None, "disabled"
+    errors: list[str] = []
     for model in _models():
         messages = [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": f"Rule text:\n{text}\n\nJSON:"},
         ]
-        content = await _groq_chat(messages, model)
+        content, error = await _groq_chat(messages, model)
         if content is None:
+            errors.append(f"{model}:{error}")
             continue
         parsed = _extract_json_object(content)
         validated = _validate_parts(parsed)
         if validated is not None:
-            return validated
+            return validated, model, ""
 
         # One corrective retry on invalid JSON/schema.
+        errors.append(f"{model}:invalid_json")
         messages = messages + [
             {"role": "assistant", "content": content},
             {
@@ -1136,17 +1211,25 @@ async def _llm_compile(text: str) -> dict | None:
                 "content": "That output was not a valid compiled rule. Return only the JSON object with keys when, then, stop, using the exact schema and keywords.",
             },
         ]
-        content = await _groq_chat(messages, model)
+        content, error = await _groq_chat(messages, model)
         if content is None:
+            errors.append(f"{model}:{error}")
             continue
         validated = _validate_parts(_extract_json_object(content))
         if validated is not None:
-            return validated
-    return None
+            return validated, model, "retry_ok"
+        errors.append(f"{model}:invalid_json_retry")
+    return None, None, ";".join(errors)
+
+
+async def _llm_compile(text: str) -> dict | None:
+    parts, _, _ = await _llm_compile_meta(text)
+    return parts
 
 
 _CACHE: dict[str, dict] = {}
 _SEMAPHORE = asyncio.Semaphore(4)
+_DISAGREEMENTS: deque[dict] = deque(maxlen=50)
 
 
 def _has_unknown_fact(condition: dict) -> bool:
@@ -1161,23 +1244,54 @@ def _has_unknown_fact(condition: dict) -> bool:
     return False
 
 
+def _choose_compilation(text: str, deterministic: dict | None, llm: dict | None) -> dict | None:
+    if deterministic is None:
+        return llm
+    if llm is None:
+        return deterministic
+    if deterministic == llm:
+        return deterministic
+
+    det_known = not _has_unknown_fact(deterministic["when"])
+    llm_known = not _has_unknown_fact(llm["when"])
+    if det_known != llm_known:
+        chosen = deterministic if det_known else llm
+    elif not det_known:
+        # Both read an undefined fact; the model may know the phrase.
+        chosen = llm
+    else:
+        chosen = deterministic
+
+    source = "deterministic" if chosen is deterministic else "llm"
+    _DISAGREEMENTS.append(
+        {"text": text, "deterministic": deterministic, "llm": llm, "chosen": source}
+    )
+    logger.warning(
+        "Compiler disagreement (%s chosen) on %r: deterministic=%s llm=%s",
+        source,
+        text,
+        json.dumps(deterministic, sort_keys=True),
+        json.dumps(llm, sort_keys=True),
+    )
+    return chosen
+
+
 async def compile_rule_text(text: str) -> dict | None:
     key = hashlib.sha256(text.encode("utf-8")).hexdigest()
     cached = _CACHE.get(key)
     if cached is not None:
         return cached
 
-    parts = parse_rule_text(text)
-    validated = _validate_parts(parts)
-    # An unrecognised phrase may be a defined keyword the parser missed.
-    # Ask the model for a second opinion; keep the deterministic result if it
-    # is unavailable (no key, timeout, or invalid output).
-    if validated is not None and _has_unknown_fact(validated["when"]):
-        alternative = await _llm_compile(text)
-        if alternative is not None:
-            validated = alternative
-    if validated is None:
-        validated = await _llm_compile(text)
+    deterministic = _validate_parts(parse_rule_text(text))
+    if os.getenv("GROQ_API_KEY") and not os.getenv("NIGHTWATCH_DISABLE_LLM"):
+        # Both layers in parallel; the request budget in compile_ruleset caps
+        # the total time.
+        llm_task = asyncio.create_task(_llm_compile(text))
+        llm = await llm_task
+        validated = _choose_compilation(text, deterministic, llm)
+    else:
+        validated = deterministic
+
     if validated is None:
         return None
     _CACHE[key] = validated

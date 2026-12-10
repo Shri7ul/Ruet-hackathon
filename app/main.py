@@ -10,8 +10,11 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from .common import payload_hash
+from .env import load_dotenv
 from .session import Session, create_session
 from .validation import MONEY, ValidationError, validate_event
+
+load_dotenv()
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("nightwatch")
