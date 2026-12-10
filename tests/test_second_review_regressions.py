@@ -115,7 +115,49 @@ G2_CASES = [
     ),
 ]
 
-ALL_CASES = G1_CASES + G2_CASES
+# G3 — every "the current event also counts" phrasing selects the right variant.
+G3_CASES = [
+    case(
+        "G3 reviewer counting this one",
+        "If the total amount of outgoing payments (transfers, MFS cash-outs, card payments or bill payments) "
+        "from this account in the 30 minutes before this one, counting this one, is more than 100000 Taka, "
+        "hold it for the analysts as card testing, and don't check any further rules.",
+        "f.out_sum_30m_inc", "gt", 100000, decision="HOLD", reason="CARD_TESTING", stop=True,
+    ),
+    case(
+        "G3 reviewer including this event",
+        "If the sum of outgoing payments (transfers, MFS cash-outs, card payments or bill payments) "
+        "from the same account in the 30 minutes before this event, including this event, is at most 1000 Taka, "
+        "approve it with no fraud reason, and keep checking the rest.",
+        "f.out_sum_30m_inc", "lte", 1000,
+    ),
+    case(
+        "G3 with this one",
+        "If the total amount of outgoing payments from this account in the 30 minutes before this one, "
+        "with this one, is at least 5 Taka, approve it with no fraud reason, and keep checking the rest.",
+        "f.out_sum_30m_inc", "gte", 5,
+    ),
+    case(
+        "G3 not counting this one stays non-inc",
+        "If the sum of outgoing payments from this account in the 30 minutes before this event, "
+        "not counting this one, is 7 or more, approve it with no fraud reason, and keep checking the rest.",
+        "f.out_sum_30m", "gte", 7,
+    ),
+    case(
+        "G3 card_max including this one",
+        "If the largest amount among card payments of the same card in the 120 minutes before this event, "
+        "including this one, is 5000 Taka or more, decline it as card testing, and keep checking the rest.",
+        "f.card_max_120m", "gte", 5000, decision="DECLINE", reason="CARD_TESTING",
+    ),
+    case(
+        "G3 senders_to_cp counting this one",
+        "If the number of different senders who sent money to this payee in the 60 minutes before this event, "
+        "counting this one, is more than 4, hold it for the analysts as mule activity, and keep checking the rest.",
+        "f.senders_to_cp_60m", "gt", 4, decision="HOLD", reason="MULE_ACTIVITY",
+    ),
+]
+
+ALL_CASES = G1_CASES + G2_CASES + G3_CASES
 
 
 @pytest.mark.parametrize("name,text,expected", ALL_CASES, ids=[c[0] for c in ALL_CASES])

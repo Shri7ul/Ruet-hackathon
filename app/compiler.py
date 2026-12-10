@@ -715,7 +715,7 @@ def _detect_fact(s: str) -> str | None:
     if has(r"outgoing payment"):
         window = _window_from_text(lower)
         if has(r"\b(sum|total|amount)\b") or has(r"\btaka\b"):
-            if has(r"including this one") and window == 30:
+            if window == 30 and _current_event_counts(lower):
                 return "f.out_sum_30m_inc"
             if window in (15, 30, 60, 90):
                 return f"f.out_sum_{window}m"
@@ -768,10 +768,7 @@ def _detect_fact(s: str) -> str | None:
         and has(r"senders?|payers?|accounts?")
     ):
         window = _window_from_text(lower)
-        includes_current = has(
-            r"including (?:this|the current)|counting (?:this|the current)|"
-            r"this (?:one|event) (?:also )?counts|up to and including"
-        )
+        includes_current = _current_event_counts(lower)
         if window == 60:
             return "f.senders_to_cp_60m" if includes_current else "f.payers_60m"
         if window == 30:
@@ -934,6 +931,39 @@ def _window_from_text(lower: str) -> int | None:
     if match:
         return int(match.group(1))
     return None
+
+
+# One shared predicate for every "the current event also counts" phrasing.
+# Rule Language 1.7 says wording is free, so the desk may say "counting this
+# one", "including this event", "this one included", "with this one", etc.
+_CURRENT_EVENT_INCLUDED_RE = re.compile(
+    r"(?<!not )(?<!without )(?<!excluding )"
+    r"including (?:this|the current|the present)(?:\s+(?:one|event|transfer|payment|transaction))?"
+    r"|(?<!not )(?<!without )(?<!excluding )"
+    r"counting (?:this|the current|the present)(?:\s+(?:one|event|transfer|payment|transaction))?"
+    r"|(?<!not )(?<!without )(?<!excluding )(?:also\s+)?counting this"
+    r"|this (?:one|event|transfer|payment|transaction) (?:also\s+)?(?:counts|is counted|included)"
+    r"|(?:this|the current) (?:one|event|transfer|payment|transaction) included"
+    r"|with this one"
+    r"|up to and including (?:this|the current)",
+    re.I,
+)
+_CURRENT_EVENT_EXCLUDED_RE = re.compile(
+    r"not counting (?:this|the current|the present)"
+    r"|not including (?:this|the current|the present)"
+    r"|excluding (?:this|the current|the present)"
+    r"|(?:this|the current) (?:one|event|transfer|payment|transaction) (?:is\s+)?not (?:counted|included)"
+    r"|without (?:counting|including) (?:this|the current|the present)",
+    re.I,
+)
+
+
+def _current_event_counts(s: str) -> bool:
+    return _CURRENT_EVENT_INCLUDED_RE.search(s) is not None
+
+
+def _current_event_excluded(s: str) -> bool:
+    return _CURRENT_EVENT_EXCLUDED_RE.search(s) is not None
 
 
 def _quoted(s: str) -> list[str]:
