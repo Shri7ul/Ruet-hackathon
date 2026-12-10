@@ -18,6 +18,7 @@ import os
 import re
 import unicodedata
 from collections import deque
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,13 @@ from .engine import CompiledRule, CompiledRuleset, collect_fact_names
 from .features import LATEST_SPECS, WINDOW_SPECS
 
 logger = logging.getLogger("nightwatch.compiler")
+
+# Every double-quoted span is replaced by an opaque token before any keyword
+# scanning. Quoted content is data only: it can never be read as an outcome,
+# reason, freeze/stop phrase, operator, event type or fact name.
+_QUOTE_RE = re.compile(r'"((?:[^"\\]|\\.)*)"')
+_QUOTE_TOKEN_RE = re.compile(r"__NWQUOTE(\d+)__")
+_QUOTED_CONTEXT: ContextVar[dict[str, str]] = ContextVar("nightwatch_quoted", default={})
 
 DECISIONS = {"APPROVE", "HOLD", "DECLINE"}
 REASONS = {
@@ -192,6 +200,38 @@ def _clean(text: str) -> str:
     text = re.sub(r"^[\s,;:.]+", "", text)
     text = re.sub(r"[\s,;:.]+$", "", text)
     return text
+
+
+def _mask_quotes(text: str) -> tuple[str, dict[str, str]]:
+    """Mask every double-quoted string with an opaque, keyword-free token."""
+    text = _clean(text)
+    values: dict[str, str] = {}
+
+    def replace(match: re.Match) -> str:
+        raw = match.group(1).replace('\\"', '"').replace("\\\\", "\\")
+        token = f"__NWQUOTE{len(values)}__"
+        values[token] = raw
+        return token
+
+    return _QUOTE_RE.sub(replace, text), values
+
+
+def _token_values(s: str) -> list[str]:
+    values = _QUOTED_CONTEXT.get()
+    return [values[m.group(0)] for m in _QUOTE_TOKEN_RE.finditer(s) if m.group(0) in values]
+
+
+def _restore_values(obj: Any) -> Any:
+    values = _QUOTED_CONTEXT.get()
+    if isinstance(obj, dict):
+        return {key: _restore_values(value) for key, value in obj.items()}
+    if isinstance(obj, list):
+        return [_restore_values(value) for value in obj]
+    if isinstance(obj, str) and values:
+        for token, value in values.items():
+            if token in obj:
+                obj = obj.replace(token, value)
+    return obj
 
 
 def _word_boundary(s: str, i: int, length: int) -> bool:
@@ -487,24 +527,29 @@ def _extract_condition_text(text: str, outcome: dict) -> str | None:
 
 
 def parse_rule_text(text: str) -> dict | None:
-    outcome = _extract_outcome(text)
-    if outcome is None:
-        return None
-    condition_text = _extract_condition_text(text, outcome)
-    if condition_text is None:
-        return None
-    when = _parse_condition(condition_text)
-    if when is None:
-        return None
-    return {
-        "when": when,
-        "then": {
-            "decision": outcome["decision"],
-            "reason": outcome["reason"],
-            "freeze": outcome["freeze"],
-        },
-        "stop": outcome["stop"],
-    }
+    masked, values = _mask_quotes(text)
+    context_token = _QUOTED_CONTEXT.set(values)
+    try:
+        outcome = _extract_outcome(masked)
+        if outcome is None:
+            return None
+        condition_text = _extract_condition_text(masked, outcome)
+        if condition_text is None:
+            return None
+        when = _parse_condition(condition_text)
+        if when is None:
+            return None
+        return _restore_values({
+            "when": when,
+            "then": {
+                "decision": outcome["decision"],
+                "reason": outcome["reason"],
+                "freeze": outcome["freeze"],
+            },
+            "stop": outcome["stop"],
+        })
+    finally:
+        _QUOTED_CONTEXT.reset(context_token)
 
 
 # ---- fact detection -------------------------------------------------------
@@ -759,11 +804,12 @@ def _window_from_text(lower: str) -> int | None:
 
 
 def _quoted(s: str) -> list[str]:
-    values = []
-    for match in re.finditer(r'"((?:[^"\\]|\\.)*)"', s):
+    values: list[str] = []
+    for match in _QUOTE_RE.finditer(s):
         raw = match.group(1)
         raw = raw.replace('\\"', '"').replace("\\\\", "\\")
         values.append(raw)
+    values.extend(_token_values(s))
     return values
 
 
