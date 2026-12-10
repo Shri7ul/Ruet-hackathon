@@ -154,3 +154,23 @@ LIST_VALUE_CASES = [
 @pytest.mark.parametrize("name,text,leaf_expected", LIST_VALUE_CASES, ids=[c[0] for c in LIST_VALUE_CASES])
 def test_list_values_joined_by_and_or(name, text, leaf_expected):
     assert compiled(text)["when"] == leaf_expected
+
+
+# D6/D7: plain names from the keyword table are recognised in conditions.
+KEYWORD_NAME_CASES = [
+    (
+        "D6 merchant by meaning",
+        'If the merchant is "M-1", decline it as card testing, and keep checking the rest.',
+        leaf("event.merchant.id", value="M-1"),
+    ),
+    (
+        "D7 salary credit by plain name",
+        "If it's a salary credit, approve it with no fraud reason, and keep checking the rest.",
+        leaf("event.type", value="SALARY_CREDIT"),
+    ),
+]
+
+
+@pytest.mark.parametrize("name,text,leaf_expected", KEYWORD_NAME_CASES, ids=[c[0] for c in KEYWORD_NAME_CASES])
+def test_keyword_table_plain_names(name, text, leaf_expected):
+    assert compiled(text)["when"] == leaf_expected

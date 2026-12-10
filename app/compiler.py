@@ -61,6 +61,70 @@ BUILTIN_FACTS = {
 KNOWN_FEATURES = set(WINDOW_SPECS) | set(LATEST_SPECS)
 KNOWN_FACTS = BUILTIN_FACTS | KNOWN_FEATURES
 
+# Plain names of every event type, as the desk says them ("it's a ...",
+# "this is an ...", "the event is a ..."). The same table supplies the enum
+# value once event.type has been detected.
+_EVENT_START = r"(?:it'?s|this is|the event is|the event type is)\s+(?:an?\s+)?"
+EVENT_TYPE_ALIASES: tuple[tuple[str, str], ...] = (
+    (rf"{_EVENT_START}login", "LOGIN"),
+    (rf"{_EVENT_START}device change", "DEVICE_CHANGE"),
+    (rf"{_EVENT_START}SIM swap", "SIM_SWAP"),
+    (rf"{_EVENT_START}password reset", "PASSWORD_RESET"),
+    (rf"{_EVENT_START}beneficiary add", "BENEFICIARY_ADD"),
+    (rf"{_EVENT_START}transfer", "TRANSFER"),
+    (rf"{_EVENT_START}MFS cash-?out", "MFS_CASHOUT"),
+    (rf"{_EVENT_START}card payment", "CARD_TXN"),
+    (rf"{_EVENT_START}bill payment", "BILL_PAY"),
+    (rf"{_EVENT_START}salary credit", "SALARY_CREDIT"),
+    (rf"{_EVENT_START}(?:incoming )?remittance", "REMITTANCE_IN"),
+    (rf"{_EVENT_START}analyst verdict", "ANALYST_VERDICT"),
+    (rf"{_EVENT_START}rules update", "RULES_UPDATE"),
+    (rf"{_EVENT_START}session start", "SESSION_START"),
+    (rf"{_EVENT_START}session end", "SESSION_END"),
+)
+
+# Additional plain-English spellings of event fields. These run after the
+# more specific built-in/feature rules, so they only fill genuine gaps.
+EVENT_FIELD_ALIASES: tuple[tuple[str, str], ...] = (
+    (r"the merchant(?:'s)? id|the merchant\b(?!\s+(?:category|country|sells))", "event.merchant.id"),
+    (r"what the merchant sells|merchant category|category of the merchant", "event.merchant.category"),
+    (r"the merchant(?:'s)? country|merchant country", "event.merchant.country"),
+    (r"the card used|card id|the card\b(?! payment)", "event.card_id"),
+    (r"(?:the )?(?:mfs )?agent (?:who|that) paid|agent id|the mfs agent", "event.agent_id"),
+    (r"biller category|what kind of bill|kind of bill", "event.biller_category"),
+    (r"who paid the salary|salary source|salary was paid by", "event.source"),
+    (r"where the (?:incoming )?remittance came from|remittance source country|the remittance came from", "event.source_country"),
+    (r"reset method|how the password was reset|password reset method", "event.method"),
+    (r"whether the login (?:worked|succeeded)|login success|the login (?:worked|succeeded|was successful)", "event.success"),
+    (r"the account saved as a payee|saved beneficiary|beneficiary account", "event.beneficiary.account_id"),
+    (r"the saved payee'?s bank|beneficiary bank", "event.beneficiary.bank"),
+    (r"the saved payee'?s name|beneficiary name", "event.beneficiary.name"),
+    (r"the seq (?:of|the earlier event)|analyst verdict (?:refers|is about)|ref seq", "event.ref_seq"),
+    (r"the verdict|verdict is", "event.verdict"),
+    (r"the payee account|payee'?s? account", "event.counterparty.account_id"),
+    (r"bank of the payee|payee'?s? bank", "event.counterparty.bank"),
+    (r"name of the payee|payee'?s? name", "event.counterparty.name"),
+    (r"the date (?:this customer )?first paid this payee|first paid this payee", "event.counterparty.first_seen"),
+    (r"the customer'?s identifier|customer id", "event.customer.id"),
+    (r"days since the account was opened|the account has been open for \d+ days", "event.customer.account_age_days"),
+    (r"days since (?:the customer was )?last active|last active days", "event.customer.last_active_days"),
+    (r"the customer'?s average monthly out|average monthly outgoing amount", "event.customer.avg_monthly_out"),
+    (r"the home (?:city|district)|usual (?:city|district)", "event.customer.home_geo"),
+    (r"the device used|device used", "event.device_id"),
+    (r"where the transaction was made|the place where (?:this|the) transaction was made", "event.geo"),
+    (r"the free text on the (?:transfer|cash-out)|the transfer memo", "event.memo"),
+    (r"the customer'?s own account", "event.account_id"),
+    (r"the money amount|taka amount", "event.amount"),
+    (r"the device before the (?:device )?change", "event.old_device_id"),
+    (r"the device after the (?:device )?change", "event.new_device_id"),
+    (r"what the customer could still spend", "account.balance"),
+    (r"the dhaka hour", "txn.hour"),
+    (r"the percentage of the monthly average", "txn.amount_pct_of_monthly_avg"),
+    (r"days since first paid this payee|how many days ago the customer first paid this payee", "counterparty.first_seen_days"),
+    (r"minutes since (?:this payee was|the customer last added this payee as) a beneficiary", "counterparty.mins_since_beneficiary_add"),
+    (r"the payee is a confirmed fraudster", "counterparty.confirmed_fraud"),
+)
+
 EVENT_FIELDS = {
     "event.type",
     "event.amount",
@@ -744,6 +808,25 @@ def _detect_fact(s: str) -> str | None:
     if has(r"beneficiary") and has(r"minutes"):
         return "counterparty.mins_since_beneficiary_add"
 
+    # Any event type named by its plain name in an "it's/this is" sentence.
+    for pattern, _value in EVENT_TYPE_ALIASES:
+        if has(pattern):
+            return "event.type"
+
+    # Specific phrasings that must win over the generic account/device/payee
+    # and verdict branches below.
+    for pattern, fact in (
+        (r"account has been open for \d+ days|days since the account was opened", "event.customer.account_age_days"),
+        (r"the device before the (?:device )?change", "event.old_device_id"),
+        (r"the device after the (?:device )?change", "event.new_device_id"),
+        (r"the account saved as a payee", "event.beneficiary.account_id"),
+        (r"the saved payee'?s bank", "event.beneficiary.bank"),
+        (r"the saved payee'?s name", "event.beneficiary.name"),
+        (r"the seq the verdict refers to", "event.ref_seq"),
+    ):
+        if has(pattern):
+            return fact
+
     # Event fields.
     if has(r"event type|type of (?:this|the) event|it'?s a transfer|this is a transfer"):
         return "event.type"
@@ -819,6 +902,9 @@ def _detect_fact(s: str) -> str | None:
         return "event.success"
     if has(r"is a transfer|it'?s a transfer|event type"):
         return "event.type"
+    for pattern, fact in EVENT_FIELD_ALIASES:
+        if has(pattern):
+            return fact
     return None
 
 
@@ -978,6 +1064,9 @@ def _enum_value(s: str, fact: str) -> Any:
         if "legit" in lower:
             return "LEGIT"
     if fact == "event.type":
+        for pattern, value in EVENT_TYPE_ALIASES:
+            if re.search(pattern, lower, re.I):
+                return value
         mapping = [
             (r"card payment", "CARD_TXN"),
             (r"mfs cash-out", "MFS_CASHOUT"),
