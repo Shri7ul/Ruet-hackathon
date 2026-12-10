@@ -822,21 +822,22 @@ def _parse_leaf(s: str) -> dict | None:
         return None
 
     fact = _detect_fact(s)
+    if fact is None:
+        # Anything the keyword table does not define counts as a missing fact.
+        # Keep the rule compilable instead of failing the whole ruleset.
+        fact = "unknown." + hashlib.sha1(s.encode("utf-8")).hexdigest()[:12]
 
     if re.search(r"\bis missing(?: or null)?\b", s, re.I):
-        return {"fact": fact, "op": "is_missing", "value": None} if fact else None
+        return {"fact": fact, "op": "is_missing", "value": None}
 
     m = re.search(r"contains any of (?:these|the following)(?:,? ignoring case)?\s*:\s*(.*)$", s, re.I)
-    if m and fact:
+    if m:
         return {"fact": fact, "op": "contains_any", "value": _quoted(m.group(1)) or _list_value(m.group(1))}
 
     m = re.search(r"\bis (one of|none of)(?: these| the following)?\s*:?\s*(.*)$", s, re.I)
-    if m and fact:
+    if m:
         op = "in" if m.group(1).lower() == "one of" else "not_in"
         return {"fact": fact, "op": op, "value": _list_value(m.group(2))}
-
-    if fact is None:
-        return None
 
     if re.search(r"\bis not equal to\b|\bis something other than\b", s, re.I):
         quoted = _quoted(s)
@@ -889,6 +890,12 @@ def _parse_leaf(s: str) -> dict | None:
     if numeric is not None:
         op, value = numeric
         return {"fact": fact, "op": op, "value": value}
+
+    # Unknown fact with a quoted value.
+    if fact.startswith("unknown."):
+        quoted = _quoted(s)
+        if quoted:
+            return {"fact": fact, "op": "eq", "value": quoted[0]}
 
     return None
 

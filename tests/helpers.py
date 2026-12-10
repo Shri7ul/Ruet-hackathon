@@ -158,3 +158,100 @@ def analyst_verdict(
         "ref_seq": ref_seq,
         "verdict": verdict,
     }
+
+
+def mfs_cashout(
+    session_id: str = "S-1",
+    seq: int = 2,
+    ts: str = "2026-12-10T22:40:00+06:00",
+    amount: int = 1000,
+    account_id: str = "A-1",
+    customer_block: dict | None = None,
+    agent_id: str = "AG-1",
+    geo: str = "Dhaka",
+    memo: Any = None,
+) -> dict:
+    event = {
+        "session_id": session_id,
+        "seq": seq,
+        "type": "MFS_CASHOUT",
+        "ts": ts,
+        "received_at": ts,
+        "customer": customer_block or customer(),
+        "account_id": account_id,
+        "amount": amount,
+        "agent_id": agent_id,
+        "geo": geo,
+    }
+    if memo is not None:
+        event["memo"] = memo
+    return event
+
+
+def card_txn(
+    session_id: str = "S-1",
+    seq: int = 2,
+    ts: str = "2026-12-10T22:40:00+06:00",
+    amount: int = 1000,
+    account_id: str = "A-1",
+    customer_block: dict | None = None,
+    card_id: str = "CARD-1",
+    entry_mode: str = "ONLINE",
+    merchant: dict | None = None,
+) -> dict:
+    return {
+        "session_id": session_id,
+        "seq": seq,
+        "type": "CARD_TXN",
+        "ts": ts,
+        "received_at": ts,
+        "customer": customer_block or customer(),
+        "account_id": account_id,
+        "amount": amount,
+        "card_id": card_id,
+        "merchant": merchant or {"id": "M-1", "category": "GROCERY", "country": "BD"},
+        "entry_mode": entry_mode,
+    }
+
+
+def bill_pay(
+    session_id: str = "S-1",
+    seq: int = 2,
+    ts: str = "2026-12-10T22:40:00+06:00",
+    amount: int = 1000,
+    account_id: str = "A-1",
+    customer_block: dict | None = None,
+    biller_category: str = "ELECTRICITY",
+) -> dict:
+    return {
+        "session_id": session_id,
+        "seq": seq,
+        "type": "BILL_PAY",
+        "ts": ts,
+        "received_at": ts,
+        "customer": customer_block or customer(),
+        "account_id": account_id,
+        "amount": amount,
+        "biller_category": biller_category,
+    }
+
+
+def remittance(
+    session_id: str = "S-1",
+    seq: int = 2,
+    ts: str = "2026-12-10T22:40:00+06:00",
+    amount: int = 5000,
+    account_id: str = "A-1",
+    customer_block: dict | None = None,
+) -> dict:
+    return {
+        "session_id": session_id,
+        "seq": seq,
+        "type": "REMITTANCE_IN",
+        "ts": ts,
+        "received_at": ts,
+        "customer": customer_block or customer(),
+        "account_id": account_id,
+        "amount": amount,
+        "source_country": "UAE",
+    }
