@@ -194,6 +194,7 @@ counterparty.first_seen_days days since first paid this payee; counterparty.conf
 counterparty.mins_since_beneficiary_add minutes since this payee was added as beneficiary
 
 FEATURES (same key as current event; window inclusive; "+cur" means current event counts, else earlier only)
+Use the EXACT keyword spelling and minutes: f.card_count_10m (not f.card_10m), f.failed_logins_60m (not f.failed_60m). The window minutes decide between f.senders_15m and f.cp_senders_30m: 15 minutes -> f.senders_15m even if a payee is named; 30 minutes -> f.cp_senders_30m. Beneficiary minutes is the built-in counterparty.mins_since_beneficiary_add, not an f.* feature.
 f.agents_90m distinct agent ids, cash-outs same account, 90m +cur
 f.bills_20m bill payments same account, 20m
 f.card_30m card payments same card, 30m; f.card_txn_15m 15m; f.card_count_10m 10m; f.card_cnt_5m 5m
