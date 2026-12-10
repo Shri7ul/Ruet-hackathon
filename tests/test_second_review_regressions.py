@@ -157,7 +157,42 @@ G3_CASES = [
     ),
 ]
 
-ALL_CASES = G1_CASES + G2_CASES + G3_CASES
+# G4 — singular/plural payment-kind lists stay one feature phrase.
+G4_CASES = [
+    case(
+        "G4 reviewer singular quoted memo",
+        "If the memo of the latest earlier transfer or MFS cash-out of the same account is \"Rent\", "
+        "decline it as mule activity, and keep checking the rest.",
+        "f.last_out_memo", "eq", "Rent", decision="DECLINE", reason="MULE_ACTIVITY",
+    ),
+    case(
+        "G4 reviewer singular missing memo",
+        "If the memo of the last earlier transfer or MFS cash-out of this account is missing or null, "
+        "hold it for the analysts as card testing, and keep checking the rest.",
+        "f.last_out_memo", "is_missing", None, decision="HOLD", reason="CARD_TESTING",
+    ),
+    case(
+        "G4 plural cash-out list",
+        "If the memo of the latest earlier transfers or MFS cash-outs of the same account is \"Salary\", "
+        "approve it with no fraud reason, and keep checking the rest.",
+        "f.last_out_memo", "eq", "Salary",
+    ),
+    case(
+        "G4 reversed cash-out or transfer",
+        "If the memo of the last earlier MFS cash-out or transfer of this account is \"Fee\", "
+        "decline it as mule activity, and keep checking the rest.",
+        "f.last_out_memo", "eq", "Fee", decision="DECLINE", reason="MULE_ACTIVITY",
+    ),
+    case(
+        "G4 four kinds with Oxford comma",
+        "If the number of outgoing payments (transfers, MFS cash-outs, card payments, and bill payments) "
+        "from this account in the 10 minutes before this one is 3 or more, "
+        "approve it with no fraud reason, and keep checking the rest.",
+        "f.out_count_10m", "gte", 3,
+    ),
+]
+
+ALL_CASES = G1_CASES + G2_CASES + G3_CASES + G4_CASES
 
 
 @pytest.mark.parametrize("name,text,expected", ALL_CASES, ids=[c[0] for c in ALL_CASES])

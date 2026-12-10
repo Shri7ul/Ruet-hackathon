@@ -401,7 +401,31 @@ def _is_bare_value_part(part: str) -> bool:
     )
 
 
+_PAYMENT_KIND = r"(?:transfers?|mfs cash-?outs?|card payments?|bill payments?)"
+_TWO_KINDS_RE = re.compile(rf"\b({_PAYMENT_KIND})\s+(or|and)\s+({_PAYMENT_KIND})\b", re.I)
+_KIND_LIST_RE = re.compile(
+    rf"\b({_PAYMENT_KIND}(?:\s*,\s*{_PAYMENT_KIND}){{1,3}}\s*)(or|and)\s+({_PAYMENT_KIND})\b",
+    re.I,
+)
+
+
+def _protect_kind_pair(match: re.Match) -> str:
+    connector = "__OR__" if match.group(2).lower() == "or" else "__AND__"
+    return f"{match.group(1)} {connector} {match.group(3)}"
+
+
+def _protect_kind_list(match: re.Match) -> str:
+    body = re.sub(r",\s*", " __LIST__ ", match.group(1)).strip()
+    connector = "__OR__" if match.group(2).lower() == "or" else "__AND__"
+    return f"{body} {connector} {match.group(3)}"
+
+
 def _protect(s: str) -> str:
+    # A spoken list of payment kinds is one feature phrase, never a condition
+    # group. Handle singular and plural in either order, with and without an
+    # Oxford comma, before the generic "or"/"and" splitter runs.
+    s = _KIND_LIST_RE.sub(_protect_kind_list, s)
+    s = _TWO_KINDS_RE.sub(_protect_kind_pair, s)
     for pattern, replacement in _PROTECTED_PHRASES:
         s = re.sub(pattern, replacement, s, flags=re.I)
     return s
