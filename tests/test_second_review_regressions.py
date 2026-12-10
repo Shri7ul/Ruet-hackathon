@@ -192,7 +192,47 @@ G4_CASES = [
     ),
 ]
 
-ALL_CASES = G1_CASES + G2_CASES + G3_CASES + G4_CASES
+# G5 — one failed-login wording helper across all four failed-login facts.
+G5_CASES = [
+    case(
+        "G5 reviewer unsuccessful device logins",
+        "If the number of unsuccessful logins from this device in the 30 minutes before this one "
+        "is at most 1, hold it for the analysts as card testing, and don't check any further rules.",
+        "f.dev_fail_30m", "lte", 1, decision="HOLD", reason="CARD_TESTING", stop=True,
+    ),
+    case(
+        "G5 device logins that did not succeed",
+        "If the number of logins that did not succeed from this device in the 30 minutes before this one "
+        "is more than 2, approve it with no fraud reason, and keep checking the rest.",
+        "f.dev_fail_30m", "gt", 2,
+    ),
+    case(
+        "G5 device logins not successful",
+        "If the number of logins that were not successful from this device in the 30 minutes before this one "
+        "is 4 or more, approve it with no fraud reason, and keep checking the rest.",
+        "f.dev_fail_30m", "gte", 4,
+    ),
+    case(
+        "G5 failed_25m shares the wording",
+        "If the number of unsuccessful logins from the same customer in the 25 minutes before this one "
+        "is 3 or more, approve it with no fraud reason, and keep checking the rest.",
+        "f.failed_25m", "gte", 3,
+    ),
+    case(
+        "G5 failed_logins_30m shares the wording",
+        "If the number of logins that did not succeed in the last 30 minutes is 5 or more, "
+        "approve it with no fraud reason, and keep checking the rest.",
+        "f.failed_logins_30m", "gte", 5,
+    ),
+    case(
+        "G5 mins_since_fail shares the wording",
+        "If the last login that did not succeed by this customer was 10 minutes ago or less, "
+        "hold it for the analysts as card testing, and keep checking the rest.",
+        "f.mins_since_fail", "lte", 10, decision="HOLD", reason="CARD_TESTING",
+    ),
+]
+
+ALL_CASES = G1_CASES + G2_CASES + G3_CASES + G4_CASES + G5_CASES
 
 
 @pytest.mark.parametrize("name,text,expected", ALL_CASES, ids=[c[0] for c in ALL_CASES])

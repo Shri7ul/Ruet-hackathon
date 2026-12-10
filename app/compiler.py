@@ -703,9 +703,7 @@ def _detect_fact(s: str) -> str | None:
         has(r"\bago\b") or has(r"minutes since")
     ):
         return "f.mins_since_reset"
-    if has(r"failed (?:login|to log in)|unsuccessful login") and (
-        has(r"\bago\b") or has(r"minutes since")
-    ):
+    if _is_failed_login(lower) and (has(r"\bago\b") or has(r"minutes since")):
         return "f.mins_since_fail"
     if has(r"successful (?:login|log in)|logged in successfully|succeeded in logging in") and (
         has(r"\bago\b") or has(r"minutes since")
@@ -720,12 +718,12 @@ def _detect_fact(s: str) -> str | None:
         return "f.mins_since_out"
 
     # Device-specific failed-login count comes before the generic customer one.
-    if has(r"\bdevice\b") and has(r"failed") and has(r"\b30\b"):
+    if has(r"\bdevice\b") and _is_failed_login(lower) and has(r"\b30\b"):
         return "f.dev_fail_30m"
 
     # Failed-login counts.
     if (
-        has(r"failed (?:login|to log in)|unsuccessful login")
+        _is_failed_login(lower)
         and has(r"\b(times|number|made)\b")
         and not has(r"\bdevice\b")
     ):
@@ -808,7 +806,7 @@ def _detect_fact(s: str) -> str | None:
         return "f.cust_amt_60m"
     if has(r"\bdevice\b") and has(r"\b10000\b") and has(r"\b60\b"):
         return "f.dev_big_60m"
-    if has(r"\bdevice\b") and has(r"failed") and has(r"\b30\b"):
+    if has(r"\bdevice\b") and _is_failed_login(lower) and has(r"\b30\b"):
         return "f.dev_fail_30m"
     if has(r"\bdevice\b") and has(r"different customers?") and has(r"\b60\b"):
         return "f.dev_people_60m"
@@ -988,6 +986,25 @@ def _current_event_counts(s: str) -> bool:
 
 def _current_event_excluded(s: str) -> bool:
     return _CURRENT_EVENT_EXCLUDED_RE.search(s) is not None
+
+
+# One predicate for every failed-login feature so the desk's synonyms are
+# accepted consistently by f.dev_fail_30m, f.failed_25m,
+# f.failed_logins_{N}m and f.mins_since_fail.
+_FAILED_LOGIN_RE = re.compile(
+    r"\b(?:failed|unsuccessful)\s+(?:login|log\s*in|logins|attempts?\s+to\s+log\s*in)\b"
+    r"|\b(?:login|log\s*in|logins|attempts?\s+to\s+log\s*in)\s+"
+    r"(?:that\s+)?(?:did\s+not|didn't|could\s+not|couldn't)\s+succeed\b"
+    r"|\b(?:login|log\s*in|logins|attempts?\s+to\s+log\s*in)\s+"
+    r"(?:that\s+(?:was|were)\s+)?not\s+successful\b"
+    r"|\b(?:login|log\s*in|logins)\s+fail(?:ed|ure)s?\b"
+    r"|\b(?:could\s+not|couldn't)\s+log\s*in\b",
+    re.I,
+)
+
+
+def _is_failed_login(s: str) -> bool:
+    return _FAILED_LOGIN_RE.search(s) is not None
 
 
 def _quoted(s: str) -> list[str]:
