@@ -398,6 +398,7 @@ def _is_bare_value_part(part: str) -> bool:
     return bool(
         re.fullmatch(r"__NWQUOTE\d+__", part)
         or re.fullmatch(r'"(?:[^"\\]|\\.)*"', part)
+        or re.fullmatch(r"(?:true|false|null|-?\d+)", part, re.I)
     )
 
 
@@ -724,7 +725,7 @@ def _detect_fact(s: str) -> str | None:
     # Failed-login counts.
     if (
         _is_failed_login(lower)
-        and has(r"\b(times|number|made)\b")
+        and _count_wording(lower)
         and not has(r"\bdevice\b")
     ):
         window = _window_from_text(lower)
@@ -741,7 +742,7 @@ def _detect_fact(s: str) -> str | None:
                 return "f.out_sum_30m_inc"
             if window in (15, 30, 60, 90):
                 return f"f.out_sum_{window}m"
-        if has(r"\b(number|times|made|sent|already)\b") and window in (10, 15, 20, 25, 30, 60):
+        if _count_wording(lower) and window in (10, 15, 20, 25, 30, 60):
             if window == 60:
                 return "f.out_cnt_60m"
             return f"f.out_count_{window}m"
@@ -776,11 +777,11 @@ def _detect_fact(s: str) -> str | None:
         if window in card_names:
             return card_names[window]
 
-    if has(r"mfs cash-out") and has(r"customer") and has(r"\b60\b") and has(r"\b(number|times|made)\b"):
+    if has(r"mfs cash-out") and has(r"customer") and has(r"\b60\b") and _count_wording(lower):
         return "f.cash_count_60m"
     if has(r"mfs cash-out") and has(r"largest|maximum|biggest|highest") and has(r"\b45\b"):
         return "f.cash_max_45m"
-    if has(r"mfs cash-out") and has(r"\b(number|times|made)\b") and has(r"\b10\b"):
+    if has(r"mfs cash-out") and _count_wording(lower) and has(r"\b10\b"):
         return "f.cashouts_10m"
 
     if (
@@ -828,7 +829,13 @@ def _detect_fact(s: str) -> str | None:
     if has(r"new[_ ]device") and has(r"device change|latest"):
         return "f.new_device"
 
-    # Built-ins.
+    # Built-ins (including the plain-meaning sentences of the keyword table).
+    if has(r"what the customer could (?:still )?spend|spendable balance|how much the customer could spend"):
+        return "account.balance"
+    if has(r"floor\s*\(?\s*amount|amount\s*x\s*100|percentage of (?:the )?monthly average|pct of monthly average"):
+        return "txn.amount_pct_of_monthly_avg"
+    if has(r"whether geo is exactly|geo (?:is|equals) (?:the )?customer'?s?[ ._]?home|geo matches home"):
+        return "txn.geo_is_home"
     if has(r"balance") and has(r"account"):
         return "account.balance"
     if has(r"\bhour\b"):
@@ -968,7 +975,8 @@ _CURRENT_EVENT_INCLUDED_RE = re.compile(
     r"|this (?:one|event|transfer|payment|transaction) (?:also\s+)?(?:counts|is counted|included)"
     r"|(?:this|the current) (?:one|event|transfer|payment|transaction) included"
     r"|with this one"
-    r"|up to and including (?:this|the current)",
+    r"|up to and including (?:this|the current)"
+    r"|current (?:event )?(?:also )?counts",
     re.I,
 )
 _CURRENT_EVENT_EXCLUDED_RE = re.compile(
@@ -1006,6 +1014,13 @@ _FAILED_LOGIN_RE = re.compile(
 
 def _is_failed_login(s: str) -> bool:
     return _FAILED_LOGIN_RE.search(s) is not None
+
+
+def _count_wording(s: str) -> bool:
+    """Desk-style ways of asking for a number (not a sum or a largest)."""
+    return re.search(
+        r"\b(?:number|count|times|made|sent|already|how many)\b", s, re.I
+    ) is not None
 
 
 def _quoted(s: str) -> list[str]:
