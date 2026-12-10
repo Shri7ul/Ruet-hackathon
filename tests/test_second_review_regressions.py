@@ -232,7 +232,41 @@ G5_CASES = [
     ),
 ]
 
-ALL_CASES = G1_CASES + G2_CASES + G3_CASES + G4_CASES + G5_CASES
+# G6 — f.payers_60m from noun-only phrasings, plus confusable senders windows.
+G6_CASES = [
+    case(
+        "G6 reviewer different payers",
+        "If the number of different payers of this payee account in the 60 minutes before this one "
+        "is at most 2, hold it for the analysts as card testing, and don't check any further rules.",
+        "f.payers_60m", "lte", 2, decision="HOLD", reason="CARD_TESTING", stop=True,
+    ),
+    case(
+        "G6 number of payers",
+        "If the number of payers of this payee in the 60 minutes before this event is more than 5, "
+        "approve it with no fraud reason, and keep checking the rest.",
+        "f.payers_60m", "gt", 5,
+    ),
+    case(
+        "G6 distinct accounts that paid this payee",
+        "If the number of distinct accounts that paid this payee in the 60 minutes before this one "
+        "is 4 or more, decline it as mule activity, and keep checking the rest.",
+        "f.payers_60m", "gte", 4, decision="DECLINE", reason="MULE_ACTIVITY",
+    ),
+    case(
+        "G6 cp_senders_30m stays distinct",
+        "If the number of different senders who sent money to this payee in the 30 minutes before this one "
+        "is at most 3, hold it for the analysts as mule activity, and keep checking the rest.",
+        "f.cp_senders_30m", "lte", 3, decision="HOLD", reason="MULE_ACTIVITY",
+    ),
+    case(
+        "G6 senders_15m stays distinct",
+        "If the number of different senders in the 15 minutes before this event is 6 or more, "
+        "approve it with no fraud reason, and keep checking the rest.",
+        "f.senders_15m", "gte", 6,
+    ),
+]
+
+ALL_CASES = G1_CASES + G2_CASES + G3_CASES + G4_CASES + G5_CASES + G6_CASES
 
 
 @pytest.mark.parametrize("name,text,expected", ALL_CASES, ids=[c[0] for c in ALL_CASES])

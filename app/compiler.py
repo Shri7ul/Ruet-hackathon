@@ -784,11 +784,12 @@ def _detect_fact(s: str) -> str | None:
         return "f.cashouts_10m"
 
     if (
-        has(r"different")
-        and has(r"payee|counterparty")
-        and has(r"transfer|sent|paid|send")
-        and has(r"senders?|payers?|accounts?")
-    ):
+        has(r"payers?|senders?")
+        or (
+            has(r"distinct accounts|different accounts|account[_ ]id values|accounts? that (?:paid|sent)")
+            and has(r"payee|counterparty")
+        )
+    ) and has(r"\b(?:different|distinct|several|number|count)\b"):
         window = _window_from_text(lower)
         includes_current = _current_event_counts(lower)
         if window == 60:
