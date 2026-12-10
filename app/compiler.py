@@ -1611,14 +1611,23 @@ def _condition_fact_names(condition: dict) -> set[str]:
     return names
 
 
-def _is_strict_valid(parts: dict | None) -> bool:
-    """A valid compilation names only keywords from the Rule Language table."""
+def _is_strict_valid(parts: dict | None, text: str = "") -> bool:
+    """Validate a compilation against the keyword table and the rule text.
+
+    A keyword must be on-table, and a windowed feature's minutes must actually
+    appear in the text (the table fixes that window). This stops the LLM from
+    winning a disagreement with a real but inapplicable row such as
+    f.cp_senders_30m for a 15-minute rule.
+    """
     if parts is None:
         return False
-    return all(
-        fact in EVENT_FIELDS or fact in KNOWN_FACTS
-        for fact in _condition_fact_names(parts["when"])
-    )
+    for fact in _condition_fact_names(parts["when"]):
+        if fact not in EVENT_FIELDS and fact not in KNOWN_FACTS:
+            return False
+        match = re.match(r"f\.[a-z0-9_]+?_(\d+)m(?:_inc)?$", fact)
+        if match and not re.search(rf"\b{match.group(1)}\b", text):
+            return False
+    return True
 
 
 def _is_feature_question(deterministic: dict, llm: dict) -> bool:
@@ -1645,8 +1654,8 @@ def _choose_compilation(text: str, deterministic: dict | None, llm: dict | None)
     if deterministic == llm:
         return deterministic
 
-    det_valid = _is_strict_valid(deterministic)
-    llm_valid = _is_strict_valid(llm)
+    det_valid = _is_strict_valid(deterministic, text)
+    llm_valid = _is_strict_valid(llm, text)
     if det_valid != llm_valid:
         chosen = deterministic if det_valid else llm
         reason = "only_valid_side"

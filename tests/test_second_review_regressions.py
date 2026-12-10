@@ -307,16 +307,26 @@ def test_policy_both_valid_non_feature_uses_deterministic():
 
 
 def test_policy_feature_question_prefers_strict_valid_llm():
+    text = "outgoing payments in the 30 minutes before this one, including this one"
     det = _parts("f.out_sum_30m", "gte", 2)
     llm = _parts("f.out_sum_30m_inc", "gte", 2)
-    assert _choose_compilation("t", det, llm) == llm
+    assert _choose_compilation(text, det, llm) == llm
 
 
 def test_policy_feature_question_rejects_off_table_llm():
+    text = "outgoing payments in the 30 minutes before this one"
     det = _parts("f.out_sum_30m", "gte", 2)
     llm = _parts("f.made_up_window", "gte", 2)
-    assert not _is_strict_valid(llm)
-    assert _choose_compilation("t", det, llm) == det
+    assert not _is_strict_valid(llm, text)
+    assert _choose_compilation(text, det, llm) == det
+
+
+def test_policy_rejects_llm_with_wrong_window():
+    text = "different senders in the 15 minutes before this event"
+    det = _parts("f.senders_15m", "gte", 2)
+    llm = _parts("f.cp_senders_30m", "gte", 2)
+    assert not _is_strict_valid(llm, text)
+    assert _choose_compilation(text, det, llm) == det
 
 
 def test_policy_both_invalid_uses_deterministic():
