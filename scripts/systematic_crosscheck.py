@@ -24,6 +24,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from app.env import load_dotenv  # noqa: E402
+
+load_dotenv()
+
 from app.compiler import (  # noqa: E402
     KNOWN_FACTS,
     _llm_compile_meta,
