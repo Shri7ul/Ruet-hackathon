@@ -119,3 +119,38 @@ TYPED_VALUE_CASES = [
 @pytest.mark.parametrize("name,text,leaf_expected", TYPED_VALUE_CASES, ids=[c[0] for c in TYPED_VALUE_CASES])
 def test_explicitly_typed_values_keep_their_type(name, text, leaf_expected):
     assert compiled(text)["when"] == leaf_expected
+
+
+# D2: and/or inside a list of values belong to the list, not to a condition group.
+LIST_VALUE_CASES = [
+    (
+        "one of with and",
+        'If the rail is one of "RTGS" and "BEFTN", decline it as mule activity, and keep checking the rest.',
+        leaf("event.rail", "in", ["RTGS", "BEFTN"]),
+    ),
+    (
+        "one of with or",
+        'If the rail is one of "RTGS" or "BEFTN", decline it as mule activity, and keep checking the rest.',
+        leaf("event.rail", "in", ["RTGS", "BEFTN"]),
+    ),
+    (
+        "one of with comma and and",
+        "If the rail is one of RTGS, NPSB and BEFTN, decline it as mule activity, and keep checking the rest.",
+        leaf("event.rail", "in", ["RTGS", "NPSB", "BEFTN"]),
+    ),
+    (
+        "none of with and",
+        'If the memo is none of "decline", "hold" and "approve", hold it as mule activity, and keep checking the rest.',
+        leaf("event.memo", "not_in", ["decline", "hold", "approve"]),
+    ),
+    (
+        "list followed by a real condition",
+        "If the rail is one of RTGS and the amount is at least 1000, decline it as mule activity, and keep checking the rest.",
+        {"all": [leaf("event.rail", "in", ["RTGS"]), leaf("event.amount", "gte", 1000)]},
+    ),
+]
+
+
+@pytest.mark.parametrize("name,text,leaf_expected", LIST_VALUE_CASES, ids=[c[0] for c in LIST_VALUE_CASES])
+def test_list_values_joined_by_and_or(name, text, leaf_expected):
+    assert compiled(text)["when"] == leaf_expected

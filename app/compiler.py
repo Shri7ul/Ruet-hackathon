@@ -314,6 +314,17 @@ _PROTECTED_PHRASES = [
 ]
 
 
+def _is_bare_value_part(part: str) -> bool:
+    """True when a split-off piece is only a list item, not a condition."""
+    part = part.strip()
+    if not part:
+        return True
+    return bool(
+        re.fullmatch(r"__NWQUOTE\d+__", part)
+        or re.fullmatch(r'"(?:[^"\\]|\\.)*"', part)
+    )
+
+
 def _protect(s: str) -> str:
     for pattern, replacement in _PROTECTED_PHRASES:
         s = re.sub(pattern, replacement, s, flags=re.I)
@@ -346,14 +357,32 @@ def _parse_condition(s: str) -> dict | None:
         flags=re.I,
     ).strip()
 
-    # A list-valued leaf such as "the rail is one of RTGS or NPSB" must not be
-    # split on the list's "or". Only do this when there is no top-level "and"
-    # that would indicate a compound condition.
+    # A list-valued leaf keeps its "and"/"or" separators as list items. A
+    # following real condition is still parsed as a compound condition.
     if re.search(r"\bis (?:one of|none of)\b|\bcontains any of (?:these|the following)\b", s, re.I):
-        if len(_split_top(s, "and")) == 1:
-            leaf = _parse_leaf(s)
-            if leaf is not None:
-                return leaf
+        for kind in ("and", "or"):
+            parts = _split_top(_protect(s), kind)
+            if len(parts) > 1:
+                first = _parse_leaf(_restore(parts[0]))
+                if first is None or first.get("op") not in {"in", "not_in", "contains_any"}:
+                    continue
+                children = [first]
+                compound = False
+                for part in parts[1:]:
+                    part = _restore(part)
+                    if _is_bare_value_part(part):
+                        continue
+                    child = _parse_condition(part)
+                    if child is None:
+                        compound = False
+                        break
+                    children.append(child)
+                    compound = True
+                if compound:
+                    return {"all": children}
+        leaf = _parse_leaf(s)
+        if leaf is not None:
+            return leaf
 
     if re.search(r"one of an empty list of values", s, re.I):
         fact = _detect_fact(s)
