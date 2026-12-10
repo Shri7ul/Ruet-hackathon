@@ -16,7 +16,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
 
 ```bash
 pip install -r requirements-dev.txt
-pytest -q                                        # 172 unit/integration tests
+pytest -q                                        # 186 unit/integration tests
 python tests/replay_night0.py --base-url http://localhost:8000
 python tests/load_test.py --base-url http://localhost:8000
 python scripts/groq_smoke.py                     # live LLM check, needs GROQ_API_KEY
