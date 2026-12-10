@@ -30,7 +30,7 @@
 
 ## Verification (local, single worker)
 
-- `pytest -q`: 162 passed.
+- `pytest -q`: 172 passed.
 - Night 0 replay, two fresh sessions: every delivery matches (status, decision,
   reason codes, matched rules, actions, balance and facts), including the
   out-of-order wave. Replayed again with the live LLM cross-check enabled: all
