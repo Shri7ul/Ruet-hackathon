@@ -500,7 +500,7 @@ def _detect_fact(s: str) -> str | None:
     # Outgoing payments.
     if has(r"outgoing payment"):
         window = _window_from_text(lower)
-        if has(r"\btaka\b"):
+        if has(r"\b(sum|total|amount)\b") or has(r"\btaka\b"):
             if has(r"including this one") and window == 30:
                 return "f.out_sum_30m_inc"
             if window in (15, 30, 60, 90):
@@ -554,7 +554,9 @@ def _detect_fact(s: str) -> str | None:
         if window == 60:
             return "f.senders_to_cp_60m"
 
-    if has(r"transfers? (?:or|and) logins?") and has(r"\btaka\b") and has(r"\b60\b"):
+    if has(r"transfers? (?:or|and) logins?") and has(r"\b60\b") and (
+        has(r"\btaka\b") or has(r"amount|sum|total")
+    ):
         return "f.cust_amt_60m"
     if has(r"\bdevice\b") and has(r"\b10000\b") and has(r"\b60\b"):
         return "f.dev_big_60m"
