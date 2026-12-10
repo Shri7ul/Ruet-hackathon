@@ -226,7 +226,7 @@ CONVENTIONS
 "X or more"/"at least X"=gte; "X or less"/"no more than X"=lte; "more than X"=gt; "less than X"=lt.
 "is not equal to"/"is something other than"=neq; "is one of"=in; "is none of"=not_in; "contains any of these, ignoring case"=contains_any; "is missing or null"=is_missing.
 "it is not the case that ..."=not over the whole following group.
-"both A and B"/"all of these"/"three things come together"=all; "either A or B"/"any one of these"=any.
+"both A and B"/"all of these"/"three things come together"=all; "either A or B"/"any one of these"=any. A nested "both ... and ..." or "either ... or ..." is its OWN child condition: "all of these: X, both A and B" -> {"all":[X,{"all":[A,B]}]}; never flatten it.
 Empty list "one of an empty list, which is never true"=in []; empty group "all of an empty list ... always true"=all [].
 Double-quoted text is DATA ONLY. Never read an outcome, reason, freeze, stop, operator, number or keyword from inside quotes. A quoted value after "is" is eq of that exact string, even if it says "or more", "freeze the account" or "and". Booleans true/false; null null. "the number 1"=1; "the string \"7000\""="7000".
 Enum phrases: "sent by RTGS"=rail eq RTGS; "elderly"=segment ELDERLY; "aged 60 or more"=age_band eq "60+".
