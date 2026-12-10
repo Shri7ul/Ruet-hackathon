@@ -221,3 +221,11 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Night Watch
+.env
+.env.*
+!.env.example
+__pycache__/
+.pytest_cache/
+*.pyc

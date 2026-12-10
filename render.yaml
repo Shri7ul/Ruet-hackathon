@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: night-watch
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: GROQ_API_KEY
+        sync: false
+      - key: COMPILER_MODEL
+        value: llama-3.3-70b-versatile
+      - key: COMPILER_MODEL_FALLBACKS
+        value: llama-3.1-8b-instant
