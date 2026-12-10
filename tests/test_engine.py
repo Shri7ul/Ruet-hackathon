@@ -100,11 +100,22 @@ def test_aggregate_most_severe_reasons_and_order():
     ]
     decision, reasons, ids = aggregate(matches, "APPROVE", "NONE")
     assert decision == "DECLINE"
-    assert reasons == ["ACCOUNT_TAKEOVER", "MULE_ACTIVITY"]
+    assert reasons == ["MULE_ACTIVITY"]  # only the winning DECLINE rules
     assert ids == ["R1", "R2", "R3", "R4"]
 
     decision, reasons, ids = aggregate([], "HOLD", "NONE")
     assert (decision, reasons, ids) == ("HOLD", ["NONE"], [])
+
+
+def test_aggregate_hold_beats_approve_and_filters_reasons():
+    matches = [
+        rule("R1", 10, "APPROVE", "NONE", {}),
+        rule("R2", 20, "HOLD", "MULE_ACTIVITY", {}),
+        rule("R3", 30, "APPROVE", "CARD_TESTING", {}),
+    ]
+    assert aggregate(matches, "APPROVE", "NONE") == (
+        "HOLD", ["MULE_ACTIVITY"], ["R1", "R2", "R3"]
+    )
 
 
 def test_aggregate_all_none_reasons():

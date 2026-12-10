@@ -174,7 +174,8 @@ def evaluate(ruleset: CompiledRuleset, event: dict, fact_values: dict[str, Any])
 def aggregate(matches: Iterable[CompiledRule], default_decision: str, default_reason: str):
     """The one isolated place where multi-rule aggregation lives.
 
-    Default choice (see NOTES.md): most severe decision wins; reasons in
+    Most severe decision wins (DECLINE > HOLD > APPROVE). reason_codes come
+    only from matched rules whose decision is that winning decision, in
     evaluation order, de-duplicated, dropping NONE when a real reason exists.
     """
     matched = list(matches)
@@ -184,6 +185,8 @@ def aggregate(matches: Iterable[CompiledRule], default_decision: str, default_re
     decision = max((rule.decision for rule in matched), key=lambda d: SEVERITY.get(d, 0))
     reasons: list[str] = []
     for rule in matched:
+        if rule.decision != decision:
+            continue
         if rule.reason not in reasons:
             reasons.append(rule.reason)
     if any(reason != "NONE" for reason in reasons):

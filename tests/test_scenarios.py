@@ -335,7 +335,7 @@ async def test_priority_order_and_id_tie_break(client):
     body = response.json()
     assert body["decision"] == "DECLINE"
     assert body["matched_rules"] == ["R-Z", "R-A", "R-B"]
-    assert body["reason_codes"] == ["MULE_ACTIVITY", "CARD_TESTING"]
+    assert body["reason_codes"] == ["CARD_TESTING"]  # only the winning DECLINE rules
     assert body["balance_after"] == 100000
 
 

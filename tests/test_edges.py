@@ -43,6 +43,19 @@ async def test_duplicate_after_rules_change_returns_stored_response(client):
     assert duplicate.json() == first.json()
 
 
+async def test_duplicate_ignores_received_at_only(client):
+    """A duplicate is same session_id + seq + payload; received_at may differ."""
+    assert (await post(client, start_event())).status_code == 200
+    first = await post(client, transfer(seq=2, ts="2026-12-10T22:40:00+06:00", amount=1000))
+    assert first.status_code == 200
+
+    duplicate_event = transfer(seq=2, ts="2026-12-10T22:40:00+06:00", amount=1000)
+    duplicate_event["received_at"] = "2026-12-10T23:59:59+06:00"
+    duplicate = await post(client, duplicate_event)
+    assert duplicate.status_code == 200
+    assert duplicate.json() == first.json()
+
+
 async def test_same_seq_different_payload_is_payload_mismatch(client):
     assert (await post(client, start_event())).status_code == 200
     assert (await post(client, transfer(seq=2, ts="2026-12-10T22:40:00+06:00", amount=1000))).status_code == 200
