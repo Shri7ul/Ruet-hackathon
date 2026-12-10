@@ -23,7 +23,7 @@
 
 ## Verification (local, single worker)
 
-- `pytest -q`: 159 passed.
+- `pytest -q`: 162 passed.
 - Night 0 replay, two fresh sessions: every delivery matches (status, decision,
   reason codes, matched rules, actions, balance and facts), including the
   out-of-order wave.
