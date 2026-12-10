@@ -858,6 +858,62 @@ def _number_op(s: str) -> tuple[str, Any] | None:
     return None
 
 
+def _explicit_typed_value(s: str) -> tuple[Any, bool] | None:
+    """Read a value whose JSON type the desk names explicitly.
+
+    Only the value part of the condition is considered: a phrase such as
+    "first_seen missing or null" in the fact part must not be read as a value.
+    """
+    operators = list(re.finditer(
+        r"\bis not equal to\b|\bis something other than\b|\bno less than\b|"
+        r"\bno more than\b|\bat least\b|\bat most\b|\bmore than\b|\bgreater than\b|"
+        r"\bless than\b|\bfewer than\b|\bequals\b|\bequal to\b|\bexactly\b|\bis\b",
+        s, re.I,
+    ))
+    region = s[operators[-1].end():] if operators else s
+
+    match = re.search(r"\bthe\s+number\s+(-?\d+)\b", region, re.I)
+    if match:
+        return int(match.group(1)), True
+    match = re.search(r"\bthe\s+string\b", region, re.I)
+    if match:
+        tail = region[match.end():]
+        tokens = _token_values(tail)
+        if tokens:
+            return tokens[0], True
+        quoted = _quoted(tail)
+        if quoted:
+            return quoted[0], True
+    match = re.search(r"\bthe\s+boolean\s+(true|false)\b", region, re.I)
+    if match:
+        return match.group(1).lower() == "true", True
+    if re.search(r"\b(?:never|always)\s+true\b", s, re.I):
+        return None
+    if re.search(r"\bmissing\s+(?:or|__OR__)\s+null\b", region, re.I):
+        return None
+    if re.search(r"\bnull\b", region, re.I):
+        return None, True
+    if re.search(r"\bfalse\b", region, re.I):
+        return False, True
+    if re.search(r"\btrue\b", region, re.I):
+        return True, True
+    return None
+
+
+def _typed_leaf(s: str, fact: str) -> dict | None:
+    typed = _explicit_typed_value(s)
+    if typed is None or typed[1] is False:
+        return None
+    value = typed[0]
+    if re.search(r"\bis not equal to\b|\bis something other than\b", s, re.I):
+        op = "neq"
+    else:
+        # "the number 1" hides the digit from the operator regex.
+        numeric = _number_op(re.sub(r"\bthe\s+number\s+", "", s, flags=re.I))
+        op = numeric[0] if numeric else "eq"
+    return {"fact": fact, "op": op, "value": value}
+
+
 def _enum_value(s: str, fact: str) -> Any:
     lower = s.lower()
     if fact == "event.rail":
@@ -950,7 +1006,7 @@ def _parse_leaf(s: str) -> dict | None:
         # Keep the rule compilable instead of failing the whole ruleset.
         fact = "unknown." + hashlib.sha1(s.encode("utf-8")).hexdigest()[:12]
 
-    if re.search(r"\bis (?:missing|null)(?: or null)?\s*$", s, re.I):
+    if re.search(r"\bis missing(?: or null)?\s*$", s, re.I):
         return {"fact": fact, "op": "is_missing", "value": None}
 
     m = re.search(r"contains any of (?:these|the following)(?:,? ignoring case)?\s*:\s*(.*)$", s, re.I)
@@ -961,6 +1017,10 @@ def _parse_leaf(s: str) -> dict | None:
     if m:
         op = "in" if m.group(1).lower() == "one of" else "not_in"
         return {"fact": fact, "op": op, "value": _list_value(m.group(2))}
+
+    typed = _typed_leaf(s, fact)
+    if typed is not None:
+        return typed
 
     if re.search(r"\bis not equal to\b|\bis something other than\b", s, re.I):
         quoted = _quoted(s)

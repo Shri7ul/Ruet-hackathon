@@ -67,3 +67,55 @@ QUOTED_KEYWORD_CASES = [
 @pytest.mark.parametrize("name,text,expected", QUOTED_KEYWORD_CASES, ids=[c[0] for c in QUOTED_KEYWORD_CASES])
 def test_quoted_keywords_are_data_only(name, text, expected):
     assert compiled(text) == expected
+
+
+# D1: an explicitly named type is never coerced to the fact's own type.
+TYPED_VALUE_CASES = [
+    (
+        "number named on a boolean fact",
+        "If whether the payee is new equals the number 1, decline it as mule activity, and keep checking the rest.",
+        leaf("counterparty.is_new", value=1),
+    ),
+    (
+        "number named in neq",
+        "If the amount is not equal to the number 1, decline it as card testing, and keep checking the rest.",
+        leaf("event.amount", "neq", 1),
+    ),
+    (
+        "string named on a numeric fact",
+        'If the amount is the string "7000", decline it as card testing, and keep checking the rest.',
+        leaf("event.amount", value="7000"),
+    ),
+    (
+        "string named on a string fact",
+        'If the memo is the string "7000", hold it as mule activity, and keep checking the rest.',
+        leaf("event.memo", value="7000"),
+    ),
+    (
+        "null named as a value",
+        "If the memo is null, hold it as mule activity, and keep checking the rest.",
+        leaf("event.memo", value=None),
+    ),
+    (
+        "false named as a value",
+        "If whether the login worked is false, hold it as mule activity, and keep checking the rest.",
+        leaf("event.success", value=False),
+    ),
+    (
+        "missing or null is still is_missing",
+        "If the memo of the latest earlier transfer of the same account is missing or null, "
+        "hold it as mule activity, and keep checking the rest.",
+        leaf("f.last_memo", "is_missing", None),
+    ),
+    (
+        "null in a feature phrase is not a value",
+        "If the sum of amounts sent to a payee with first_seen missing or null in the 90 minutes before "
+        "this event is at least 50000 Taka, hold it as mule activity, and keep checking the rest.",
+        leaf("f.out_new_sum_90m", "gte", 50000),
+    ),
+]
+
+
+@pytest.mark.parametrize("name,text,leaf_expected", TYPED_VALUE_CASES, ids=[c[0] for c in TYPED_VALUE_CASES])
+def test_explicitly_typed_values_keep_their_type(name, text, leaf_expected):
+    assert compiled(text)["when"] == leaf_expected
