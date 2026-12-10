@@ -43,6 +43,9 @@
 - Cold start to first `/health`: ~0.65 s; resident memory after the load run ~64 MB.
 - Fresh venv: `pip install -r requirements.txt` then `uvicorn app.main:app`
   serves `/health` and passes the Night 0 replay.
+- Production (https://ruet-hackathon.onrender.com): Night 0 replay matches every
+  field for two fresh sessions; 5 bursts of 10 concurrent requests all returned
+  200, max latency 0.27 s.
 
 ## Known risks
 

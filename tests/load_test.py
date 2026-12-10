@@ -22,7 +22,6 @@ SESSIONS = 5
 BURST = 30
 AMOUNT = 5000
 BALANCE = 100000
-EXPECTED_APPROVES = BALANCE // AMOUNT
 
 
 def customer():
@@ -78,7 +77,7 @@ def ts_at(second):
     return f"2026-12-10T22:{30 + second // 60:02d}:{second % 60:02d}+06:00"
 
 
-async def run_session(client, index, results):
+async def run_session(client, index, burst, results):
     session_id = f"LOAD-{index}-{uuid.uuid4().hex[:6]}"
     account_id = f"A-LOAD-{index}"
     start = session_start(session_id, 1, ts_at(0), account_id)
@@ -96,7 +95,7 @@ async def run_session(client, index, results):
         decisions.append((response.status_code, body.get("decision"), body.get("reason_codes")))
         return response
 
-    events = [transfer(session_id, seq, ts_at(seq), account_id) for seq in range(2, 2 + BURST)]
+    events = [transfer(session_id, seq, ts_at(seq), account_id) for seq in range(2, 2 + burst)]
     await asyncio.gather(*(send(event) for event in events))
     results[index] = {
         "session_id": session_id,
@@ -105,11 +104,12 @@ async def run_session(client, index, results):
     }
 
 
-async def main(base_url):
+async def main(base_url, sessions, burst):
+    expected_approves = min(burst, BALANCE // AMOUNT)
     async with httpx.AsyncClient(base_url=base_url, timeout=20.0) as client:
         results = {}
         began = time.perf_counter()
-        await asyncio.gather(*(run_session(client, i, results) for i in range(SESSIONS)))
+        await asyncio.gather(*(run_session(client, i, burst, results) for i in range(sessions)))
         wall = time.perf_counter() - began
 
     failures = []
@@ -130,15 +130,15 @@ async def main(base_url):
             failures.append(f"session {index}: non-200 statuses {statuses}")
         if max(latencies) >= 8.0:
             failures.append(f"session {index}: latency {max(latencies):.3f}s >= 8s")
-        if approved != EXPECTED_APPROVES:
-            failures.append(f"session {index}: approve {approved} != {EXPECTED_APPROVES}")
-        if insufficient != BURST - EXPECTED_APPROVES:
+        if approved != expected_approves:
+            failures.append(f"session {index}: approve {approved} != {expected_approves}")
+        if insufficient != burst - expected_approves:
             failures.append(
-                f"session {index}: insufficient {insufficient} != {BURST - EXPECTED_APPROVES}"
+                f"session {index}: insufficient {insufficient} != {burst - expected_approves}"
             )
 
     print(
-        f"\n{SESSIONS} sessions x {BURST} concurrent requests: wall {wall:.2f}s, "
+        f"\n{sessions} sessions x {burst} concurrent requests: wall {wall:.2f}s, "
         f"max latency {max(all_latencies):.3f}s, p95 "
         f"{sorted(all_latencies)[int(len(all_latencies) * 0.95) - 1]:.3f}s"
     )
@@ -152,5 +152,7 @@ async def main(base_url):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-url", default="http://127.0.0.1:8000")
+    parser.add_argument("--sessions", type=int, default=SESSIONS)
+    parser.add_argument("--burst", type=int, default=BURST)
     args = parser.parse_args()
-    asyncio.run(main(args.base_url))
+    asyncio.run(main(args.base_url, args.sessions, args.burst))
