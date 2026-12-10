@@ -731,7 +731,9 @@ def _detect_fact(s: str) -> str | None:
             return "f.card_max_120m"
         if has(r"\b30\b"):
             return "f.card_max_30m"
-    if has(r"card payment") and has(r"\b100\b") and has(r"\b10\b") and has(r"or less|at most|small"):
+    if has(r"card payment") and has(r"\b100\b") and has(r"\b10\b") and has(
+        r"or less|at most|no more than|small"
+    ):
         return "f.small_card_10m"
     if has(r"card payment"):
         window = _window_from_text(lower)
@@ -959,7 +961,33 @@ def _list_value(s: str) -> list[Any]:
     return values
 
 
+# A feature phrase may carry its own filter ("whose amount is at least
+# 10000", "with amount at most 100", "whose event.success equals false").
+# Those digits belong to the feature definition, not to the rule comparison.
+# Consume them before looking for the comparison's boundary phrase.
+_FILTER_CLAUSE_RE = re.compile(
+    r"\b(?:whose|with|having|where|that\s+(?:had|has))\s+"
+    r"(?:(?:the|an?|this|that)\s+)?"
+    r"(?:event\.)?[a-z][a-z_.]*\s*"
+    r"(?:(?:is|equals|equal\s+to|was|were)\s+)?"
+    r"(?:(?:at\s+least|at\s+most|no\s+less\s+than|no\s+more\s+than|"
+    r"more\s+than|greater\s+than|less\s+than|fewer\s+than|up\s+to)\s+)?"
+    r"(?:[<>]=?|=)?\s*-?\d+(?:\s*(?:taka|minutes?|days?|times?|percent))?"
+    r"(?:\s*or\s+(?:more|less|fewer|greater|above|below|later|earlier))?"
+    r"|\b(?:whose|with|having|where|that\s+(?:had|has))\s+"
+    r"(?:the\s+)?(?:event\.)?[a-z][a-z_.]*\s*"
+    r"(?:(?:is|equals|equal\s+to|was|were)\s+)?(?:true|false|null)\b",
+    re.I,
+)
+
+
+def _comparison_text(s: str) -> str:
+    """Remove feature-internal filters, leaving the rule's comparison."""
+    return _FILTER_CLAUSE_RE.sub(" ", s)
+
+
 def _number_op(s: str) -> tuple[str, Any] | None:
+    s = _comparison_text(s)
     patterns = [
         (r"(?:at least|no less than)\s+(-?\d+)", "gte"),
         (r"(-?\d+)\s*(?:taka|minutes?|days?|times?|percent)?\s*(?:ago\s*)?(?:or more|or greater|or above)", "gte"),
